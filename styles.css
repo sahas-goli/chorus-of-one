@@ -538,6 +538,43 @@ canvas.thumb { width: 100%; height: 64px; }
   line-height: 1;
 }
 
+/* Roles that are already on tape (Act III): locked, and marked as such. */
+.tape-badge, .tape-chip, .tape-inline { display: inline-flex; align-items: center; gap: 4px; }
+.tape-badge {
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #f4ecd8;
+  color: #23131a;
+  flex: none;
+}
+.tape-badge .icon { width: 14px; height: 14px; }
+.track-row[data-taped] .cell { border-style: double; border-width: 3px; }
+.slate-tape { font-size: 0.86rem; color: #f4ecd8; }
+@media (max-width: 639px) {
+  .track-role { position: relative; }
+  .tape-badge { position: absolute; left: 15px; top: 13px; width: 15px; height: 15px; box-shadow: 0 0 0 1.5px #1c1116; }
+  .tape-badge .icon { width: 11px; height: 11px; }
+  .track-row[data-taped] .cell { border-width: 1.5px; border-style: solid; box-shadow: inset 0 0 0 1px #1c1116, inset 0 0 0 2px var(--role-dark); }
+  .direction { font-size: 0.84rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+}
+.track-row[data-taped] .role-state { color: var(--cream); font-style: normal; font-family: var(--sans); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.tape-chip {
+  margin-right: 4px;
+  padding: 1px 8px 1px 6px;
+  border-radius: 999px;
+  background: #f4ecd8;
+  color: #23131a;
+  font: 800 0.68rem/1.6 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: 0.1em;
+}
+.tape-chip .icon, .tape-inline .icon { width: 13px; height: 13px; }
+.tape-inline { color: var(--cream); vertical-align: -2px; }
+.card-meta { color: var(--muted); font-size: 0.76rem; }
+
 /* --------------------------------------------------------------- controls */
 
 .controls {

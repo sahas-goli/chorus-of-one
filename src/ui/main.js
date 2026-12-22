@@ -24,8 +24,7 @@ function safeLocalStorage() {
 }
 
 async function loadLevels() {
-  // The shipped scenes are src/levels.js; `?levels=dev` loads the three development scenes.
-  const module = params.get('levels') === 'dev' ? await import('./dev-levels.js') : await import('../levels.js');
+  const module = await import('../levels.js');
   const defs = module.LEVELS ?? module.default ?? [];
   const levels = defs.map((def) => parseLevel(def));
   if (levels.length === 0) throw new Error('No scenes found');
@@ -132,7 +131,11 @@ function boot({ defs, levels }) {
     $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved · ${summary.ribbons} of ${summary.ribbonTotal} ribbons`;
     const host = $('select-acts');
     host.innerHTML = '';
-    const actNames = { 1: 'Marks and doors', 2: 'Props and timing', 3: 'Flubs on purpose' };
+    const actNames = {
+      1: 'Rehearsal: marks, takes and held doors',
+      2: 'Props: trunks, plates and tight timing',
+      3: 'Improv: the tapes are locked, so get in their way',
+    };
     for (const group of groupByAct(levels)) {
       const section = document.createElement('section');
       section.className = 'act';
@@ -151,6 +154,7 @@ function boot({ defs, levels }) {
           card.setAttribute('aria-label', `Scene ${number}, locked. Solve the scene before it to open this one.`);
           card.innerHTML = `<span class="thumb thumb-locked">${ICONS.lock}</span><span class="card-no">Scene ${number}</span><span class="card-title">Locked</span>`;
         } else {
+          const tapes = Array.isArray(defs[index].given) ? defs[index].given.length : 0;
           const firstKind = level.improv ? 'improv' : 'clean';
           const firstEarned = Boolean(entry && (level.improv ? entry.improv : entry.clean));
           const briskEarned = Boolean(entry?.brisk);
@@ -158,10 +162,11 @@ function boot({ defs, levels }) {
           const status = entry
             ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}.`
             : 'Not solved yet.';
-          card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${status}`);
+          card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${tapes ? `${tapes} of ${level.roles} roles on tape. ` : ''}${status}`);
           card.innerHTML = `<canvas class="thumb" aria-hidden="true"></canvas>
             <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}</span>
             <span class="card-title">${escapeHtml(level.title)}</span>
+            <span class="card-meta">${level.roles} role${level.roles === 1 ? '' : 's'}${tapes ? ` · <span class="tape-inline">${ICONS.tape}${tapes} on tape</span>` : ` · ${level.beats} beats`}</span>
             <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${rosette('brisk', briskEarned)}</span>`;
           drawThumbnail(card.querySelector('canvas'), level);
         }

@@ -22,6 +22,7 @@ export const ICONS = {
   soundOff: svg('<path d="M3 9.500v5h4l5 4.500v-14L7 9.500z" fill="currentColor"/><path d="M16 9.500l5 5M21 9.500l-5 5" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>'),
   lock: svg('<rect x="5" y="10.500" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10.500V8a4 4 0 018 0v2.500" fill="none" stroke="currentColor" stroke-width="2.200"/>'),
   back: svg('<path d="M14.500 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>'),
+  tape: svg('<circle cx="7" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7" cy="10" r="1.6" fill="currentColor"/><circle cx="17" cy="10" r="1.6" fill="currentColor"/><path d="M7 15h10M4 19.5h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
   bang: svg('<path d="M10.400 3h3.200l-.6 11h-2z" fill="currentColor"/><circle cx="12" cy="18.500" r="2" fill="currentColor"/>'),
 };
 

@@ -13,6 +13,20 @@ import { ICONS, rosette } from './icons.js';
 
 const ACTION_WORDS = { U: 'up', D: 'down', L: 'left', R: 'right', W: 'wait' };
 const $ = (id) => document.getElementById(id);
+/** Scripts of the leading roles that are already on tape (PRD 4.5); [] for most scenes. */
+function givenScripts(def, level) {
+  const given = Array.isArray(def.given) ? def.given : [];
+  const usable = given.length < level.roles && given.every((g) => typeof g === 'string' && g.length === level.beats);
+  return usable ? [...given] : [];
+}
+
+/** "A", "A and B", "A, B and C". */
+function listLetters(count) {
+  const letters = Array.from({ length: count }, (_, role) => roleStyle(role).letter);
+  if (letters.length <= 1) return letters.join('');
+  return `${letters.slice(0, -1).join(', ')} and ${letters[letters.length - 1]}`;
+}
+
 const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
@@ -47,6 +61,7 @@ export class PlayScreen {
     this.toastTimer = null;
     this.trackCells = [];
     this.trackRows = [];
+    this.given = [];
 
     attachStagePointer(this.canvas, (command, source) => this.command(command, source));
     for (const button of document.querySelectorAll('.controls [data-cmd]')) {
@@ -146,7 +161,8 @@ export class PlayScreen {
     this.index = index;
     this.level = this.levels[index];
     this.def = this.defs[index];
-    this.session = createSession(this.level);
+    this.given = givenScripts(this.def, this.level);
+    this.session = createSession(this.level, { recorded: this.given });
     this.mode = 'play';
     this.replay = null;
     this.playhead = null;
@@ -276,7 +292,7 @@ export class PlayScreen {
     let changed = false;
     let crossed = false;
     if (op === 'undo') {
-      if (session.beat === 0 && session.liveRole > 0) {
+      if (session.beat === 0 && session.liveRole > this.given.length) {
         // Undo across the take boundary: back to the last beat of the previous role.
         const recorded = session.recorded;
         const last = recorded.pop();
@@ -290,8 +306,10 @@ export class PlayScreen {
       changed = session.beat > 0 || wasRunning;
       session.retake();
     } else if (op === 'prev') {
-      changed = session.previousRole();
+      // Taped roles cannot be re-recorded, so there is nothing to go back to.
+      changed = session.liveRole > this.given.length && session.previousRole();
       crossed = changed;
+      if (!changed && this.given.length && !wasRunning) this.toast(`Role${this.given.length > 1 ? 's' : ''} ${listLetters(this.given.length)} ${this.given.length > 1 ? 'are' : 'is'} on tape`);
     }
     if (!changed && !wasRunning) {
       this.audio.play('bump');
@@ -357,7 +375,7 @@ export class PlayScreen {
       this.showTakeCard(false);
       this.audio.play('clapper');
       const style = roleStyle(session.liveRole);
-      this.announce(`Take ${session.liveRole + 1}. You are now Role ${style.letter}, ${style.name}. Your earlier takes replay beside you.`);
+      this.announce(`Take ${session.liveRole - this.given.length + 1}. You are now Role ${style.letter}, ${style.name}. Your earlier takes replay beside you.`);
       if (!(await this.sleep(flow, 1150))) return;
       this.clearCards();
       this.phase = 'play';
@@ -478,16 +496,26 @@ export class PlayScreen {
     const role = session.liveRole;
     const style = roleStyle(role);
     const label = sceneLabel(this.defs, this.index);
-    const lines = first
-      ? `<p class="slate-note">${escapeHtml(this.level.direction ?? '')}</p>`
-      : `<p class="slate-note">Your earlier ${role === 1 ? 'take replays' : 'takes replay'} beside you.</p>`;
+    const taped = this.given.length;
+    const many = taped > 1;
+    let note;
+    if (role === taped && taped > 0) {
+      note = `<span class="tape-chip">${ICONS.tape}On tape</span> Role${many ? 's' : ''} ${listLetters(taped)} ${many ? 'are' : 'is'} already on tape. You can't re-record ${many ? 'them' : 'it'}, but you can get in ${many ? 'their' : 'its'} way.`;
+      if (first) this.announce(`Role${many ? 's' : ''} ${listLetters(taped)} ${many ? 'are' : 'is'} already on tape and cannot be re-recorded. You play Role ${style.letter}.`);
+    } else if (first) note = escapeHtml(this.level.direction ?? '');
+    else if (taped > 0) note = 'The tapes and your earlier takes replay beside you.';
+    else note = `Your earlier ${role === 1 ? 'take replays' : 'takes replay'} beside you.`;
+    const direction = first && role === taped && taped > 0 ? `<p class="slate-note">${escapeHtml(this.level.direction ?? '')}</p>` : '';
+    const lines = `${direction}<p class="slate-note${direction ? ' slate-tape' : ''}">${note}</p>`;
+    const takeNo = role - taped + 1;
+    const takeTotal = this.level.roles - taped;
     this.showCard(`<div class="card card-take" aria-hidden="true">
         <div class="clapper"><div class="clapper-arm"></div><div class="clapper-base"></div></div>
         <div class="slate">
           <p class="slate-scene">${escapeHtml(label)}</p>
           <p class="slate-title">${escapeHtml(this.level.title)}</p>
           <div class="slate-row">
-            <p class="slate-take"><span>Take</span> ${role + 1}<small> of ${this.level.roles}</small></p>
+            <p class="slate-take"><span>Take</span> ${takeNo}<small> of ${takeTotal}</small></p>
             <div class="slate-role" style="--role:${style.colour}">
               <canvas class="slate-avatar" width="44" height="44"></canvas>
               <p><span>Role ${style.letter}</span>${escapeHtml(style.name)}</p>
@@ -519,7 +547,7 @@ export class PlayScreen {
         <div class="card-buttons">
           <button class="btn" type="button" data-act="undo">Undo</button>
           <button class="btn btn-primary" type="button" data-act="retake">Retake</button>
-          ${session.liveRole > 0 ? '<button class="btn" type="button" data-act="prev">Prev role</button>' : ''}
+          ${session.liveRole > this.given.length ? '<button class="btn" type="button" data-act="prev">Prev role</button>' : ''}
         </div>
       </div>`);
     this.announce(`The scene isn't working yet. ${why}`);
@@ -601,7 +629,9 @@ export class PlayScreen {
       avatar.setAttribute('aria-hidden', 'true');
       drawAvatar(avatar, role, 28);
       head.append(avatar);
-      head.insertAdjacentHTML('beforeend', `<span class="role-letter">${style.letter}</span><span class="role-name">${escapeHtml(style.name)}</span><span class="role-state"></span>`);
+      const isTape = role < this.given.length;
+      if (isTape) row.dataset.taped = 'true';
+      head.insertAdjacentHTML('beforeend', `<span class="role-letter">${style.letter}</span>${isTape ? `<span class="tape-badge" title="On tape: locked">${ICONS.tape}</span>` : ''}<span class="role-name">${escapeHtml(style.name)}</span><span class="role-state"></span>`);
       row.append(head);
       const cells = [];
       for (let beat = 0; beat < level.beats; beat += 1) {
@@ -648,7 +678,7 @@ export class PlayScreen {
     model.forEach((row, r) => {
       const rowEl = this.trackRows[r];
       rowEl.dataset.status = opening ? 'recorded' : row.status;
-      const stateText = opening ? 'on stage' : row.status === 'live' ? 'you' : row.status === 'recorded' ? 'replaying' : 'in the wings';
+      const stateText = opening ? 'on stage' : row.status === 'live' ? 'you' : row.status === 'recorded' ? (r < this.given.length ? 'on tape' : 'replaying') : 'in the wings';
       rowEl.querySelector('.role-state').textContent = stateText;
       row.cells.forEach((cell, b) => {
         const el = this.trackCells[r][b];
@@ -668,13 +698,15 @@ export class PlayScreen {
     const playing = this.phase === 'play' && session.status === 'playing';
     $('take-status').innerHTML = opening
       ? '<b>Opening night</b> · the full cast'
-      : `<b>Take ${session.liveRole + 1}</b> of ${level.roles} · Role ${style.letter}, ${escapeHtml(style.name)}`;
+      : `<b>Take ${session.liveRole - this.given.length + 1}</b> of ${level.roles - this.given.length} · Role ${style.letter}, ${escapeHtml(style.name)}`;
     const beatNow = opening ? this.playhead ?? 0 : Math.min((this.playhead ?? session.beat) + (session.status === 'playing' ? 1 : 0), level.beats);
     const flubs = opening ? this.replay.flubs : session.flubs;
     const steps = opening ? this.replay.steps : session.steps;
     $('beat-status').innerHTML = `Beat <b>${beatNow}</b>/${level.beats} · Steps <b>${steps}</b>${level.par === null ? '' : ` · Par ${level.par}`}${flubs ? ` · <span class="flub-count">${flubs} flub${flubs === 1 ? '' : 's'}</span>` : ''}`;
-    $('btn-undo').disabled = !opening && session.beat === 0 && session.liveRole === 0 && this.phase === 'play';
-    $('btn-prev').disabled = session.liveRole === 0;
+    $('btn-undo').disabled = !opening && session.beat === 0 && session.liveRole === this.given.length && this.phase === 'play';
+    const locked = session.liveRole <= this.given.length;
+    $('btn-prev').disabled = locked;
+    $('btn-prev').title = locked && this.given.length ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P)';
     $('btn-hold').disabled = !playing;
     $('btn-wait').disabled = !playing;
     this.canvas.setAttribute('aria-label', this.describeStage());
@@ -698,6 +730,7 @@ export class PlayScreen {
       sample: this.animator.sample(now),
       state: this.animator.state,
       liveRole: this.mode === 'opening' ? -1 : this.session.liveRole,
+      taped: this.given.length,
       mode: this.mode,
       curtain: this.curtainValue(now),
       time: now,
@@ -716,6 +749,7 @@ export class PlayScreen {
       phase: this.phase,
       mode: this.mode,
       liveRole: session?.liveRole ?? null,
+      given: this.given.length,
       beat: session?.beat ?? null,
       status: session?.status ?? null,
       ribbons: session?.ribbons ?? null,
@@ -729,12 +763,13 @@ export class PlayScreen {
   solveWith(scripts) {
     this.cancelFlow();
     this.clearCards();
-    this.session = createSession(this.level);
+    this.session = createSession(this.level, { recorded: this.given });
     this.mode = 'play';
     this.replay = null;
     this.playhead = null;
     scripts.forEach((script, role) => {
-      if (role > 0) this.session.nextTake();
+      if (role < this.given.length) return;
+      if (role > this.given.length) this.session.nextTake();
       for (const action of script) this.session.act(action);
     });
     this.animator.snap(this.level, this.session.state, performance.now());

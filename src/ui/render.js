@@ -223,6 +223,31 @@ export function drawActor(ctx, cx, footY, T, role, o = {}) {
   ctx.restore();
 }
 
+/** A small tape reel: marks a role that is on tape and cannot be re-recorded. */
+export function drawTapeBadge(ctx, cx, cy, r, time = 0, reduced = false) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#f4ecd8';
+  ctx.strokeStyle = '#23131a';
+  ctx.lineWidth = Math.max(1, r * 0.22);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+  ctx.rotate(reduced ? 0.4 : time / 700);
+  ctx.fillStyle = '#23131a';
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i / 3) * TAU;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * r * 0.52, Math.sin(a) * r * 0.52, r * 0.24, 0, TAU);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.14, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
 /** Draws a role portrait into a small square canvas (HUD chips, cards). */
 export function drawAvatar(canvas, role, cssSize = 30) {
   const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
@@ -910,6 +935,7 @@ export class StageRenderer {
           liveSpot = { x: cx, y: foot - T * 0.35 };
         }
         drawActor(ctx, cx, foot, A, role, { ghost, facing: a.facing, time, wobble: reduced ? 0 : a.wobble, hop, squash, reduced });
+        if (mode === 'play' && role < (view.taped ?? 0)) drawTapeBadge(ctx, cx + T * 0.34, foot - T * 0.12 - hop, Math.max(5.5, T * 0.17), time, reduced);
       }
     }
 

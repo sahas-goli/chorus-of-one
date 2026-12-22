@@ -6,8 +6,6 @@ import {
   beatTrackModel, groupByAct, hintFor, keyToCommand, nextSceneIndex, roman, runSummary,
   sceneLabel, swipeDirection, unlockedFlags,
 } from '../src/ui/model.js';
-import { LEVELS as DEV_LEVELS } from '../src/ui/dev-levels.js';
-import { verifySolution } from '../src/core/sim.js';
 
 test('keyToCommand maps the keys of PRD section 6', () => {
   assert.equal(keyToCommand('ArrowUp'), 'U');
@@ -113,13 +111,4 @@ test('runSummary reads naturally', () => {
   assert.equal(runSummary({ steps: 1, par: 4, flubs: 0 }), '1 step (par 4) · no flubs');
   assert.equal(runSummary({ steps: 9, par: null, flubs: 1 }), '9 steps · 1 flub');
   assert.equal(runSummary({ steps: 9, par: 8, flubs: 2 }), '9 steps (par 8) · 2 flubs');
-});
-
-test('the development scenes parse and their stored solutions solve them', () => {
-  for (const def of DEV_LEVELS) {
-    const level = parseLevel(def);
-    const result = verifySolution(level, def.solution);
-    assert.ok(result.solved, `${def.id} is solved by its stored solution`);
-    assert.ok(result.steps <= def.par, `${def.id} meets its par`);
-  }
 });

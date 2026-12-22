@@ -34,7 +34,8 @@ export function attachKeyboard({ onCommand, isBlocked }) {
 }
 
 /**
- * Swipe on the stage to move, tap to wait.
+ * Swipe on the stage to move, tap to wait. A mouse may drag to move, but a mouse click
+ * is not a wait.
  * @param {HTMLElement} element
  * @param {(command: string, source: 'touch'|'mouse') => void} onCommand
  */
@@ -53,10 +54,12 @@ export function attachStagePointer(element, onCommand) {
     if (!start || start.id !== event.pointerId) return;
     const gesture = swipeDirection(event.clientX - start.x, event.clientY - start.y, event.timeStamp - start.t);
     start = null;
-    if (gesture) {
-      event.preventDefault();
-      onCommand(gesture, event.pointerType === 'mouse' ? 'mouse' : 'touch');
-    }
+    if (!gesture) return;
+    event.preventDefault();
+    const mouse = event.pointerType === 'mouse';
+    // A mouse click never spends a beat: it only skips cards. Touch taps wait.
+    if (mouse && gesture === 'W') onCommand('continue', 'mouse');
+    else onCommand(gesture, mouse ? 'mouse' : 'touch');
   };
   const cancel = () => {
     start = null;
