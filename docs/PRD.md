@@ -42,15 +42,19 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 - The scene is **solved** if, at curtain, every mark has an actor on it and every role declared by the scene has been recorded (the last role may be the live one).
 - If roles remain, the next take begins. The player may retake the current role, step back one beat, or go back to an earlier role (which discards the later takes).
 
-### 4.5 Rewards
+### 4.5 Tapes (Act III)
+- A scene may declare `given`: scripts for its first roles that are already "on tape". They replay like any earlier take, but the player cannot re-record them. The player starts at the first role without a tape.
+- A blocked move and a wait leave a role in the same place, so a role the player records can always wait instead of flubbing. Tapes are what make flubs matter: the only way to change where a taped role ends up is to get in its way.
+
+### 4.6 Rewards
 - Solved: the full scene replays as "opening night" with all roles at once, then applause.
-- Two optional ribbons per scene: **Clean** (no flubs in the final run) and **Brisk** (total non-wait actions across all roles at or under the scene's par). Some scenes can only be solved with a flub; those scenes replace Clean with **Improv** (awarded for solving at all) and say so.
+- Two optional ribbons per scene: **Clean** (no flubs in the final run) and **Brisk** (total non-wait actions across all roles at or under the scene's par). Scenes with tapes can only be solved by making a tape flub; those scenes replace Clean with **Improv** (awarded for solving at all) and say so.
 
 ## 5. Content
 - 3 acts, 18 scenes in total.
   - Act I (6 scenes): moving, marks, takes, plates and doors.
   - Act II (6 scenes): crates, two door colours, timing.
-  - Act III (6 scenes): flubs on purpose, three and four roles.
+  - Act III (6 scenes): tapes and flubs on purpose, three and four roles.
 - Each scene has a one-line stage direction as its title and hint.
 - Every scene ships with a stored solution that the test suite replays.
 
@@ -77,7 +81,8 @@ Level editor, online leaderboards, accounts, music tracks, localisation.
 ```js
 // level.js
 parseLevel(def) -> Level
-// def: { id, act, title, direction, beats, par, improv?: boolean,
+// def: { id, act, title, direction, hint?, beats, par, improv?: boolean,
+//        given?: string[],         // taped scripts for the first roles (section 4.5)
 //        map: string[],            // rows; see legend
 //        solution: string[] }      // one script per role, e.g. ["RRWWU...", ...]
 // Legend: '#' wall, '.' floor, 'x' mark, 'a' 'b' 'c' plates, 'A' 'B' 'C' doors,
