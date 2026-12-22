@@ -11,12 +11,13 @@ import { replayFrames } from '../src/core/session.js';
 import { LEVELS } from '../src/levels.js';
 import { StageAnimator } from '../src/ui/anim.js';
 import { Attract, attractMoment } from '../src/ui/attract.js';
-import { createAudio } from '../src/ui/audio.js';
-import { soloTapeRun, tapePaths } from '../src/ui/flow.js';
+import { createAudio, gestureAllowsAudio } from '../src/ui/audio.js';
+import { soloTapeRun, tapePaths, tapeRoutes } from '../src/ui/flow.js';
+import { finaleLength, finaleMoment } from '../src/ui/model.js';
 import { attachKeyboard, attachStagePointer } from '../src/ui/input.js';
 import { ICONS, rosette } from '../src/ui/icons.js';
 import {
-  StageRenderer, TitleRenderer, backingScale, drawActor, drawAvatar, drawSymbol, drawTapeBadge, drawThumbnail,
+  FinaleRenderer, StageRenderer, TitleRenderer, backingScale, drawActor, drawAvatar, drawSymbol, drawTapeBadge, drawThumbnail,
 } from '../src/ui/render.js';
 import { DOOR_STYLES, ROLE_STYLES, roleStyle } from '../src/ui/theme.js';
 
@@ -160,6 +161,51 @@ describe('stage renderer', () => {
     assert.equal(title.layer.getContext('2d').calls, built, 'the layer is not redrawn per frame');
   });
 
+  test('tape routes draw: the real route, its flubs and the faint old route', () => {
+    for (const level of levels.filter((l) => l.given.length)) {
+      const canvas = stubCanvas();
+      const renderer = new StageRenderer(canvas);
+      renderer.resize();
+      renderer.setLevel(level);
+      const animator = new StageAnimator();
+      const replay = replayFrames(level, level.solution);
+      animator.snap(level, replay.states.at(-1), 0);
+      const routes = tapeRoutes(level, level.solution, '');
+      assert.ok(routes.some((route) => route.solo && route.flubs.length), `${level.id}: the solved run bends a tape`);
+      const view = { sample: animator.sample(0), state: animator.state, liveRole: -1, taped: level.given.length, mode: 'play', curtain: 1, time: 0, reduced: false };
+      renderer.draw({ ...view, paths: [] });
+      const bare = canvas.ctx.calls;
+      canvas.ctx.calls = 0;
+      renderer.draw({ ...view, paths: tapePaths(level) });
+      const plain = canvas.ctx.calls;
+      canvas.ctx.calls = 0;
+      renderer.draw({ ...view, paths: routes });
+      assert.ok(plain > bare, `${level.id}: paths are drawn`);
+      assert.ok(canvas.ctx.calls > bare, `${level.id}: routes are drawn`);
+    }
+  });
+
+  test('the curtain-call finale draws at every moment, moving or still', () => {
+    const canvas = stubCanvas(1280, 800);
+    const finale = new FinaleRenderer(canvas);
+    finale.draw(finaleMoment(0, 4), 0, false);
+    assert.equal(canvas.ctx.calls, 0, 'nothing is drawn before the first resize');
+    assert.equal(finale.resize(), true);
+    assert.equal(finale.resize(), false);
+    const length = finaleLength(4);
+    let last = 0;
+    for (let t = 0; t <= length + 3000; t += 250) {
+      finale.draw(finaleMoment(t, 4), t, false);
+      assert.ok(canvas.ctx.calls > last, `drawn at ${t} ms`);
+      last = canvas.ctx.calls;
+    }
+    finale.draw(finaleMoment(0, 4, true), 0, true);
+    assert.ok(canvas.ctx.calls > last);
+    const phone = new FinaleRenderer(stubCanvas(360, 640));
+    phone.resize();
+    phone.draw(finaleMoment(3600, 4), 3600, false);
+  });
+
   test('icons are inline SVG and rosettes show earned or not', () => {
     for (const icon of Object.values(ICONS)) assert.match(icon, /^<svg class="icon"/);
     assert.match(rosette('clean', true), /rosette-clean earned/);
@@ -279,6 +325,37 @@ describe('audio', () => {
     started.unlock();
     started.play('bump');
     assert.equal(started.muted, true);
+    delete globalThis.AudioContext;
+  });
+
+  test('audio starts only on a gesture the browser counts as an activation', () => {
+    // Browsers that report activation are believed.
+    assert.equal(gestureAllowsAudio({ type: 'keydown', key: 'Escape' }, { userActivation: { isActive: false, hasBeenActive: false } }), false);
+    assert.equal(gestureAllowsAudio({ type: 'keydown', key: 'a' }, { userActivation: { isActive: false, hasBeenActive: false } }), false);
+    assert.equal(gestureAllowsAudio({ type: 'keydown', key: 'Escape' }, { userActivation: { isActive: false, hasBeenActive: true } }), true);
+    assert.equal(gestureAllowsAudio(undefined, { userActivation: { isActive: true, hasBeenActive: true } }), true);
+    // Without that report, keys that are never an activation are turned down.
+    for (const key of ['Escape', 'Shift', 'Tab', 'Meta']) assert.equal(gestureAllowsAudio({ type: 'keydown', key }, {}), false, key);
+    assert.equal(gestureAllowsAudio({ type: 'keydown', key: 'ArrowLeft' }, {}), true);
+    assert.equal(gestureAllowsAudio({ type: 'pointerdown' }, {}), true);
+    assert.equal(gestureAllowsAudio(undefined, null), true);
+
+    // Escape as the first key creates no context at all, so nothing can be logged.
+    let made = 0;
+    const Ctx = fakeAudioContext([]);
+    globalThis.AudioContext = class extends Ctx {
+      constructor() { super(); made += 1; }
+    };
+    const nav = { userActivation: { isActive: false, hasBeenActive: false } };
+    const audio = createAudio({ allowed: (event) => gestureAllowsAudio(event, nav) });
+    audio.unlock({ type: 'keydown', key: 'Escape' });
+    audio.play('ui');
+    assert.equal(made, 0);
+    nav.userActivation.hasBeenActive = true;
+    audio.unlock({ type: 'keydown', key: 'Enter' });
+    assert.equal(made, 1);
+    audio.unlock({ type: 'keydown', key: 'Enter' });
+    assert.equal(made, 1, 'one context, however many gestures');
     delete globalThis.AudioContext;
   });
 

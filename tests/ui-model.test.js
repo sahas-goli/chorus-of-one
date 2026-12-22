@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { parseLevel } from '../src/core/level.js';
 import { createSession, replayFrames } from '../src/core/session.js';
 import {
-  beatTrackModel, escapeHtml, groupByAct, hintFor, keyToCommand, nextSceneIndex, pickAttractScene,
-  roman, runSummary, sceneLabel, swipeDirection, unlockedFlags,
+  NUDGE_AFTER, SKIP_AFTER, beatTrackModel, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, helpOffer, hintFor,
+  keyToCommand, nextSceneIndex, nudgesOf, pickAttractScene, roman, runSummary, sceneLabel, swipeDirection, unlockedFlags,
 } from '../src/ui/model.js';
 
 test('keyToCommand maps the keys of PRD section 6', () => {
@@ -128,7 +128,96 @@ test('hintFor prefers the hint and falls back to the direction', () => {
 });
 
 test('runSummary reads naturally', () => {
-  assert.equal(runSummary({ steps: 1, par: 4, flubs: 0 }), '1 step (par 4) · no flubs');
-  assert.equal(runSummary({ steps: 9, par: null, flubs: 1 }), '9 steps · 1 flub');
-  assert.equal(runSummary({ steps: 9, par: 8, flubs: 2 }), '9 steps (par 8) · 2 flubs');
+  assert.equal(runSummary({ steps: 1, par: 4, flubs: 0 }), '1 move (par 4) · no flubs');
+  assert.equal(runSummary({ steps: 9, par: null, flubs: 1 }), '9 moves · 1 flub');
+  assert.equal(runSummary({ steps: 9, par: 8, flubs: 2 }), '9 moves (par 8) · 2 flubs');
+});
+
+test('N asks for a nudge, on any keyboard layout', () => {
+  assert.equal(keyToCommand('n'), 'nudge');
+  assert.equal(keyToCommand('N'), 'nudge');
+  assert.equal(keyToCommand('b', 'KeyN'), 'nudge');
+});
+
+test('a skipped scene opens the next one but still counts as unsolved', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  assert.deepEqual(unlockedFlags(ids, {}, false, { a: true }), [true, true, false, false]);
+  assert.deepEqual(unlockedFlags(ids, { a: {} }, false, { b: true }), [true, true, true, false]);
+  // Play goes to the first scene that is neither solved nor skipped...
+  assert.equal(nextSceneIndex(ids, {}, false, { a: true }), 1);
+  assert.equal(nextSceneIndex(ids, { b: {} }, false, { a: true }), 2);
+  // ...and back to a skipped one once everything else is done.
+  assert.equal(nextSceneIndex(ids, { b: {}, c: {}, d: {} }, false, { a: true }), 0);
+  assert.equal(nextSceneIndex(ids, { a: {}, c: {}, d: {} }, false, { b: true }), 1);
+  assert.equal(nextSceneIndex(ids, { a: {}, b: {}, c: {}, d: {} }, false, {}), 0);
+});
+
+test('helpOffer: a nudge after two failed curtains, the skip after four', () => {
+  assert.equal(NUDGE_AFTER, 2);
+  assert.equal(SKIP_AFTER, 4);
+  assert.deepEqual(helpOffer(0, 2), { nudge: false, more: false, skip: false });
+  assert.deepEqual(helpOffer(1, 2), { nudge: false, more: false, skip: false });
+  assert.deepEqual(helpOffer(2, 2), { nudge: true, more: true, skip: false });
+  assert.deepEqual(helpOffer(3, 2, 1), { nudge: true, more: true, skip: false });
+  assert.deepEqual(helpOffer(3, 2, 2), { nudge: true, more: false, skip: false });
+  assert.deepEqual(helpOffer(4, 2, 2), { nudge: true, more: false, skip: true });
+  assert.deepEqual(helpOffer(9, 0), { nudge: false, more: false, skip: true }, 'no nudges to give, but the skip stands');
+});
+
+test('nudgesOf and the touch hint', () => {
+  assert.deepEqual(nudgesOf({ nudge: 'one', nudge2: 'two' }), ['one', 'two']);
+  assert.deepEqual(nudgesOf({ nudge: 'one' }), ['one']);
+  assert.deepEqual(nudgesOf({ nudge2: 7 }), []);
+  const def = { direction: 'Walk.', hint: 'Arrow keys move.', hintTouch: 'Swipe to move.' };
+  assert.equal(hintFor(def), 'Arrow keys move.');
+  assert.equal(hintFor(def, true), 'Swipe to move.');
+  assert.equal(hintFor({ direction: 'Walk.', hint: 'Doors open.' }, true), 'Doors open.');
+  assert.equal(hintFor({ direction: 'Walk.' }, true), 'Walk.');
+});
+
+test('finaleMoment: the cast walks on from both wings, bows twice and comes to rest', () => {
+  const length = finaleLength(4);
+  assert.ok(length > 4000 && length < 9000, 'short enough to sit through');
+  const start = finaleMoment(0, 4);
+  assert.equal(start.curtain, 0);
+  assert.equal(start.done, false);
+  assert.equal(start.line, false);
+  assert.equal(start.applause, 0);
+  assert.deepEqual(start.actors.map((a) => a.x < 0 || a.x > 1), [true, true, true, true], 'everybody starts in the wings');
+  assert.deepEqual(start.actors.map((a) => a.x < 0.5), [true, true, false, false], 'two from each side');
+  assert.equal(finaleMoment(-50, 4).curtain, 0);
+  const walking = finaleMoment(1200, 4);
+  assert.equal(walking.curtain, 1);
+  assert.ok(walking.actors.some((a) => a.walking > 0 && a.walking < 1));
+  assert.deepEqual(walking.actors.map((a) => a.facing), ['R', 'R', 'L', 'L']);
+  assert.ok(walking.actors.every((a) => a.bow === 0));
+  const bowing = finaleMoment(3100 + 450, 4);
+  assert.ok(bowing.actors.every((a) => a.bow > 0.9 && a.walking === -1 && a.facing === 'D'), 'one bow, all together');
+  assert.deepEqual(bowing.actors.map((a) => Number(a.x.toFixed(2))), [0.2, 0.4, 0.6, 0.8], 'in a line across the stage');
+  assert.ok(bowing.applause > 0 && bowing.party >= 0 && bowing.line);
+  assert.equal(finaleMoment(3100 + 900, 4).actors[0].bow < 0.01, true, 'upright between the bows');
+  assert.ok(finaleMoment(3100 + 1350, 4).actors[0].bow > 0.9, 'and down again');
+  const end = finaleMoment(length, 4);
+  assert.equal(end.done, true);
+  assert.ok(end.actors.every((a) => a.bow === 0));
+  assert.equal(finaleMoment(length + 60000, 4).applause, 0, 'the applause dies away');
+  assert.equal(finaleMoment(100, 3).actors.length, 3);
+});
+
+test('finaleMoment with reduced motion is one finished still', () => {
+  assert.equal(finaleLength(4, true), 0);
+  const still = finaleMoment(0, 4, true);
+  assert.deepEqual(still, finaleMoment(9999, 4, true));
+  assert.equal(still.done, true);
+  assert.equal(still.line, true);
+  assert.equal(still.curtain, 1);
+  assert.equal(still.party, -1, 'no confetti');
+  assert.ok(still.actors.every((a) => a.bow === 0 && a.walking === -1 && a.x > 0 && a.x < 1));
+});
+
+test('finaleLine counts the ribbons and owns up to skipped scenes', () => {
+  assert.equal(finaleLine({ ribbons: 40, ribbonTotal: 40, solved: 20, total: 20 }), 'Every part played and all 40 ribbons won. A full house, on its feet.');
+  assert.equal(finaleLine({ ribbons: 31, ribbonTotal: 40, solved: 20, total: 20 }), 'Every part played, and 31 of 40 ribbons won. The rest are still on offer.');
+  assert.match(finaleLine({ ribbons: 30, ribbonTotal: 40, solved: 19, total: 20 }), /30 of 40 ribbons\. One scene is still waiting to be solved\./);
+  assert.match(finaleLine({ ribbons: 10, ribbonTotal: 40, solved: 17, total: 20 }), /3 scenes are still waiting/);
 });

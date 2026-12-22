@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STORAGE_KEY, createStore, defaultSave, parseSave, progressSummary, recordSolve, serialiseSave, setProgress,
+  STORAGE_KEY, createStore, defaultSave, parseSave, progressSummary, recordSkip, recordSolve, serialiseSave, setHelp, setProgress,
 } from '../src/ui/storage.js';
 
 test('a save survives a round trip', () => {
@@ -67,10 +67,10 @@ test('progressSummary counts scenes and ribbons', () => {
   save = recordSolve(save, 'b', { improv: true, brisk: false }, 3);
   save = recordSolve(save, 'gone', { clean: true, brisk: true }, 3);
   const levels = [{ id: 'a', par: 3 }, { id: 'b', par: 5 }, { id: 'c', par: 2 }];
-  assert.deepEqual(progressSummary(save, levels), { solved: 2, total: 3, ribbons: 3, ribbonTotal: 6 });
+  assert.deepEqual(progressSummary(save, levels), { solved: 2, skipped: 0, total: 3, ribbons: 3, ribbonTotal: 6 });
   // A scene without a par has only one ribbon to win.
   const single = [{ id: 'a', par: null }, { id: 'b' }, { id: 'c', par: 2 }];
-  assert.deepEqual(progressSummary(save, single), { solved: 2, total: 3, ribbons: 2, ribbonTotal: 4 });
+  assert.deepEqual(progressSummary(save, single), { solved: 2, skipped: 0, total: 3, ribbons: 2, ribbonTotal: 4 });
 });
 
 test('createStore reads and writes one key and survives broken storage', () => {
@@ -97,4 +97,47 @@ test('createStore reads and writes one key and survives broken storage', () => {
   const none = createStore(null);
   assert.deepEqual(none.load(), defaultSave());
   assert.equal(none.save(save), false);
+});
+
+test('PRD 4.7: a skipped scene is saved as skipped, not solved, until it is solved', () => {
+  let save = recordSkip(defaultSave(), 'a');
+  assert.deepEqual(save.skipped, { a: true });
+  assert.deepEqual(save.solved, {});
+  const back = parseSave(serialiseSave(save), ['a', 'b']);
+  assert.deepEqual(back.skipped, { a: true }, 'the skip survives a reload');
+  const levels = [{ id: 'a', par: 3 }, { id: 'b', par: 3 }];
+  assert.deepEqual(progressSummary(back, levels), { solved: 0, skipped: 1, total: 2, ribbons: 0, ribbonTotal: 4 });
+  // Solving it later clears the skip and the help count.
+  save = setHelp(back, 'a', { fails: 4, shown: 2 });
+  save = recordSolve(save, 'a', { clean: true, brisk: false }, 5);
+  assert.deepEqual(save.skipped, {});
+  assert.deepEqual(save.help, {});
+  assert.deepEqual(progressSummary(save, levels), { solved: 1, skipped: 0, total: 2, ribbons: 1, ribbonTotal: 4 });
+  // Skipping a scene that is already solved changes nothing.
+  assert.equal(recordSkip(save, 'a'), save);
+  // The input is never mutated.
+  const start = defaultSave();
+  recordSkip(start, 'z');
+  setHelp(start, 'z', { fails: 1, shown: 0 });
+  assert.deepEqual(start, defaultSave());
+});
+
+test('failed curtains and shown nudges are saved per scene and read back with care', () => {
+  let save = setHelp(defaultSave(), 'a', { fails: 3, shown: 1 });
+  save = setHelp(save, 'b', { fails: -2, shown: 'x' });
+  assert.deepEqual(save.help, { a: { fails: 3, shown: 1 }, b: { fails: 0, shown: 0 } });
+  assert.deepEqual(parseSave(serialiseSave(save), ['a', 'b']).help, save.help);
+  const odd = parseSave(JSON.stringify({
+    solved: { s: { clean: true } },
+    skipped: { s: true, a: true, b: 'yes', gone: true, __proto__: true },
+    help: { a: { fails: 2.5, shown: 1 }, b: null, gone: { fails: 9, shown: 9 }, c: { fails: 5000, shown: 2 } },
+  }), ['a', 'b', 'c', 's']);
+  assert.deepEqual(odd.skipped, { a: true }, 'only true, only known scenes, never a solved one');
+  assert.deepEqual(odd.help, { a: { fails: 0, shown: 1 }, c: { fails: 999, shown: 2 } });
+  assert.deepEqual(parseSave(JSON.stringify({ skipped: [1], help: 'no' })).skipped, {});
+  // A save from before these fields existed reads as nothing skipped.
+  const old = parseSave(JSON.stringify({ version: 1, solved: {}, progress: null, settings: {} }));
+  assert.deepEqual([old.skipped, old.help], [{}, {}]);
+  assert.deepEqual(setHelp({ ...defaultSave(), help: undefined }, 'a', null).help, { a: { fails: 0, shown: 0 } });
+  assert.deepEqual(recordSkip({ ...defaultSave(), skipped: undefined }, 'a').skipped, { a: true });
 });

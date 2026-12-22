@@ -40,7 +40,7 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 ### 4.4 Curtain
 - The take ends after the last beat. The player may also press "hold" to fill the rest of the take with waits.
 - The scene is **solved** if, at curtain, every mark has an actor on it and every role declared by the scene has been recorded (the last role may be the live one).
-- If roles remain, the next take begins. The player may retake the current role, step back one beat, or go back to an earlier role (which discards the later takes).
+- If roles remain, the next take begins. The player may retake the current role, step back one beat, or go back to the previous role. Going back clears that role's take (and the take in progress) so that it can be recorded again; the interface says so, and undo straight afterwards brings both back.
 
 ### 4.5 Tapes (Act III)
 - A scene may declare `given`: scripts for its first roles that are already "on tape". They replay like any earlier take, but the player cannot re-record them. The player starts at the first role without a tape.
@@ -48,21 +48,36 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 
 ### 4.6 Rewards
 - Solved: the full scene replays as "opening night" with all roles at once, then applause.
-- Two optional ribbons per scene: **Clean** (no flubs in the final run) and **Brisk** (total non-wait actions across all roles at or under the scene's par). Scenes with tapes can only be solved by making a tape flub; those scenes replace Clean with **Improv** (awarded for solving at all) and say so.
+- Scenes the player records alone offer two optional ribbons: **Clean** (no flubs in the final run) and **Brisk** (total moves across all roles at or under the scene's par).
+- A **move** is any action other than a wait, whether or not it gets anywhere: walking into a wall is a move. That is what the solver minimises to find par, so it is what the play screen counts, under the label "Moves". Waits are free.
+- Scenes with tapes can only be solved by making a tape flub. They replace Clean with **Improv**, awarded for solving, and say so.
+- A scene has a par, and so a Brisk ribbon, only where par can be missed without throwing a move away. In a tape scene the tapes fix the timing, so that means some other solved ending must cost more moves than the best one. Seven of the eight tape scenes have no such ending: they have `par: null`, show no par and offer Improv alone. The finale has endings from 23 to 29 moves and keeps both ribbons.
+
+### 4.7 Stuck players
+A player who cannot solve a scene must still be able to see the rest of the game.
+- Every scene has a **nudge**: one true sentence or two that point at the key idea (which role goes first, what the plate is for) without giving the key presses. Every scene also has a second, stronger nudge. Both are checked against the stored solution by the test suite.
+- A **failed curtain** is a curtain that falls on a finished take with the scene not solved and no role left to record (the "scene isn't working yet" card). Curtains between takes do not count, and neither does returning to an old position with undo.
+- After the **2nd** failed curtain in a scene the card offers "Need a nudge?". From then on a small button and the N key show the nudge at any time; asking again shows the stronger one. A nudge that has been asked for stays on screen in place of the hint.
+- After the **4th** failed curtain the card also offers "Skip scene". Skipping opens the next scene and goes to it. The skipped scene is **not** marked solved: the scene list shows it as skipped, it earns no ribbons, and "Continue" returns to it once nothing newer is left. Solving it later clears the mark. Skipping the last scene returns to the scene list; the finale is only for a solved last scene.
+- The count of failed curtains, the nudges already shown and the skipped scenes are saved with the rest of the progress.
 
 ## 5. Content
 - 3 acts, about 20 scenes in total.
   - Act I (5 or 6 scenes): moving, marks, takes, plates and doors.
   - Act II (6 scenes): crates, two door colours, timing.
   - Act III (8 scenes): tapes and flubs on purpose, three and four roles.
-- Each scene has a one-line stage direction as its title and hint.
+- Each scene has a one-line stage direction as its title and hint, and two nudges for players who are stuck (4.7).
 - Every scene ships with a stored solution that the test suite replays.
 
 ## 6. Interface
-- Title screen, scene select (with ribbons), play screen, opening-night replay, credits.
+- Title screen, scene select (with ribbons and skipped scenes), play screen, opening-night replay, curtain-call finale, credits.
 - Play screen: the stage, a beat track showing the current beat and each recorded role's script, the role list, and buttons for undo, hold, retake, previous role and menu.
-- Keyboard: arrows or WASD move, Space waits, Z or Backspace undoes one beat, R retakes, P goes back a role, H holds to curtain, Enter continues, Esc opens the menu, M mutes.
-- Touch: swipe on the stage to move, tap the stage to wait, on-screen buttons for the rest.
+- Keyboard: arrows or WASD move, Space waits, Z or Backspace undoes one beat, R retakes, P goes back a role, H holds to curtain, Enter continues, N asks for a nudge once one is on offer, Esc opens the menu, M mutes.
+- Touch: swipe on the stage to move, tap the stage to wait, on-screen buttons for the rest. Hints, cards and toasts name gestures and buttons instead of keys when the player is using touch.
+- The "scene isn't working yet" card is docked below the stage (beside it on a landscape phone), never over it, so the player can see where everybody stopped. Its default button is Undo: Enter steps back one beat and never clears a take.
+- Keys typed past the last beat of a take cannot become the first beats of the next role. Nothing touches the between-takes card before it is on screen. Once it is up, Enter, Space or a tap lift it and are not played, and stray presses in the next 0.4 s are dropped. A step (arrows, WASD) lifts the card and is played, as on a scene's first card, but only after the card has been up for about a third of a second. Any key skips the opening-night replay.
+- The drawn tape paths follow the takes as they stand: once a tape has been blocked its path is redrawn from what it now does (the live role is assumed to stay where it is), with a "!" where it is blocked and its undisturbed route kept as a faint line.
+- Finishing the last scene leads to a short curtain call: the four roles walk on from the wings and bow twice to synthesized applause, with a line giving the ribbons won out of those on offer (and any scenes still unsolved), then the credits. It can be skipped at any moment, and with reduced motion it is a single still picture. It is drawn in code like everything else.
 - Each role has its own colour, shape and letter, so colour alone never carries meaning. Door and plate colours also carry a symbol.
 - Sound is synthesized in the browser (no audio files). A mute toggle is always visible. A reduced-motion setting shortens the transitions.
 - Progress is saved in the browser's local storage.
@@ -72,7 +87,8 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 - `src/core/` holds pure logic with no browser APIs. `src/ui/` holds rendering, input, audio and storage.
 - Tests run with `node --test`. Coverage comes from Node's built-in coverage and is saved in `docs/coverage/`.
 - A browser smoke test (Playwright) loads the game, plays the first scene from its stored solution and checks that it is solved.
-- Works in current Chrome, Firefox and Safari, from 360 px wide phones to desktop.
+- Designed for current browsers, from 360 px wide phones to desktop. Tested in Chromium only.
+- Audio is created and resumed only on a gesture the browser counts as a user activation, so no autoplay warning is logged (Escape, for one, is a key press but not an activation).
 
 ## 8. Out of scope
 Level editor, online leaderboards, accounts, music tracks, localisation.
@@ -81,7 +97,8 @@ Level editor, online leaderboards, accounts, music tracks, localisation.
 ```js
 // level.js
 parseLevel(def) -> Level
-// def: { id, act, title, direction, hint?, beats, par, improv?: boolean,
+// def: { id, act, title, direction, hint?, hintTouch?, nudge, nudge2?, beats, par, improv?: boolean,
+//        (hintTouch, nudge and nudge2 are read by the interface only; see 4.7)
 //        given?: string[],         // taped scripts for the first roles (section 4.5)
 //        map: string[],            // rows; see legend
 //        solution: string[] }      // one script per role, e.g. ["RRWWU...", ...]
@@ -112,3 +129,14 @@ createSession(level) -> Session
 - `given` is validated by `parseLevel` and the lock is owned by the session (finding F22).
 - A scene whose solutions all cost the same has `par: null` and no Brisk ribbon (finding F13).
 - Coverage is reported for all of `src/`, not the core alone (finding F07).
+
+## 11. Changes after a judge's play-through (2026-12-22)
+- Stuck players: nudges for every scene, offered after two failed curtains, and "Skip scene" after four (new section 4.7).
+- Typed-ahead keys no longer leak into the next take; the stuck card is docked beside the stage and defaults to Undo (section 6).
+- A curtain-call finale before the credits (section 6).
+- The step counter is labelled "Moves": it counts every move that is tried, bumps included, which is how par has always been defined (section 4.6).
+- Tape paths are redrawn from the takes as they stand (section 6).
+- Touch wording for hints, cards and toasts; audio starts only on a real activation (sections 6 and 7).
+- "Prev role" says that it clears the earlier role's take (section 4.4).
+- Tape scenes where every solved ending costs the same offer a single ribbon, Improv; only the finale keeps Brisk in Act III (section 4.6, QA finding F13).
+- The browser claim is cut down to what has been tested (section 7).

@@ -6,8 +6,8 @@
 import { StageAnimator, clamp, lerp, progress } from './anim.js';
 import { StageRenderer, drawAvatar } from './render.js';
 import { attachStagePointer } from './input.js';
-import { PlayFlow, listLetters, tapePaths } from './flow.js';
-import { beatTrackModel, escapeHtml, hintFor, sceneLabel } from './model.js';
+import { PlayFlow, listLetters } from './flow.js';
+import { beatTrackModel, escapeHtml, hintFor, nudgesOf, sceneLabel } from './model.js';
 import { roleStyle } from './theme.js';
 import { ICONS, rosette } from './icons.js';
 
@@ -24,6 +24,10 @@ export class PlayScreen {
    * @param {(index: number, ribbons: object, steps: number) => void} deps.onSolved
    * @param {(index: number, progress: object|null) => void} deps.onProgress
    * @param {(index: number) => object|null} deps.getProgress saved rehearsal for a scene
+   * @param {(index: number) => {fails: number, shown: number}|null} deps.getHelp failed
+   *   curtains and nudges shown in a scene so far
+   * @param {(index: number, help: {fails: number, shown: number}) => void} deps.onHelp
+   * @param {(index: number) => void} deps.onSkip the player skipped the scene
    * @param {(where: 'scenes'|'finale') => void} deps.onExit
    * @param {(text: string) => void} deps.announce
    */
@@ -31,12 +35,12 @@ export class PlayScreen {
     Object.assign(this, deps);
     this.canvas = $('stage');
     this.overlay = $('stage-overlay');
+    this.dock = $('dock');
     this.renderer = new StageRenderer(this.canvas);
     this.animator = new StageAnimator();
     this.index = -1;
     this.level = null;
     this.flow = null;
-    this.paths = [];
     this.showPaths = true;
     this.curtainTween = { from: 0, to: 0, t0: 0, dur: 0 };
     this.applauseAt = -Infinity;
@@ -68,7 +72,7 @@ export class PlayScreen {
         this.command(button.dataset.cmd, event.detail > 0 ? 'pointer' : 'keyboard');
       });
     }
-    this.overlay.addEventListener('click', (event) => {
+    const onCardClick = (event) => {
       const button = event.target instanceof Element ? event.target.closest('[data-act]') : null;
       if (!this.flow) return;
       if (!button) {
@@ -78,7 +82,9 @@ export class PlayScreen {
       }
       this.audio.unlock();
       this.flow.cardAction(button.dataset.act);
-    });
+    };
+    this.overlay.addEventListener('click', onCardClick);
+    this.dock.addEventListener('click', onCardClick);
     const direction = $('scene-direction');
     direction.addEventListener('click', () => {
       const open = direction.getAttribute('aria-expanded') !== 'true';
@@ -126,7 +132,6 @@ export class PlayScreen {
     this.index = index;
     this.level = this.levels[index];
     this.def = this.defs[index];
-    this.paths = tapePaths(this.level);
     this.showPaths = true; // the first card promises the floor lines, so every scene starts with them
     this.applauseAt = -Infinity;
     this.renderer.clearConfetti();
@@ -141,6 +146,9 @@ export class PlayScreen {
       isLast: index + 1 >= this.levels.length,
       label: sceneLabel(this.levels, index),
       saved: fresh ? null : this.getProgress(index),
+      nudges: nudgesOf(this.def),
+      help: this.getHelp(index),
+      isTouch: () => this.inputKind === 'touch',
     });
     this.buildHud();
     this.flow.start();
@@ -196,7 +204,7 @@ export class PlayScreen {
   }
 
   togglePaths() {
-    if (!this.paths.length) return;
+    if (!this.level.given.length) return;
     this.showPaths = !this.showPaths;
     this.toast(this.showPaths ? 'Tape paths shown' : 'Tape paths hidden');
     this.sync();
@@ -249,10 +257,28 @@ export class PlayScreen {
     this.onProgress(this.index, this.flow.progress());
   }
 
+  help(state) {
+    this.onHelp(this.index, state);
+  }
+
   exit(where) {
+    const last = this.index + 1 >= this.levels.length;
+    if (where === 'skip') {
+      // Skipping opens the next scene and leaves this one unsolved; skipping the last
+      // scene leads back to the scene list, never to the curtain call.
+      this.onSkip(this.index);
+      if (last) {
+        this.onExit('scenes');
+        return;
+      }
+      this.audio.play('ui');
+      this.loadScene(this.index + 1);
+      this.toast('Scene skipped · it stays open on the Scenes page');
+      return;
+    }
     if (where === 'again') this.loadScene(this.index, { fresh: true });
     else if (where === 'scenes') this.onExit('scenes');
-    else if (this.index + 1 < this.levels.length) {
+    else if (!last) {
       this.audio.play('ui');
       this.loadScene(this.index + 1);
     } else this.onExit('finale');
@@ -271,31 +297,42 @@ export class PlayScreen {
 
   /* ------------------------------------------------------------- cards */
 
-  /** Shows a card over the stage, or clears it with `card(null)`. */
+  /**
+   * Shows a card, or clears it with `card(null)`. Most cards lie over the stage. The "not
+   * working yet" card is docked beside or below it instead, so that the stage, and where
+   * everybody stopped, stays in view.
+   */
   card(kind, info) {
-    if (this.overlay.contains(document.activeElement)) document.activeElement.blur();
+    const active = document.activeElement;
+    if (this.overlay.contains(active) || this.dock.contains(active)) active.blur();
     clearTimeout(this.fadeTimer);
-    // A scene's first card waits for the player, so it may use the whole screen. Cards
-    // with buttons are laid over the whole screen too, so a short stage never clips them.
+    // A scene's first card waits for the player, so it may use the whole screen. The result
+    // card is laid over the whole screen too, so a short stage never clips its buttons.
     this.overlay.classList.toggle('wide', kind === 'take' && Boolean(info.waits));
-    this.overlay.classList.toggle('free', kind === 'result' || kind === 'stuck');
-    if (!kind) {
+    this.overlay.classList.toggle('free', kind === 'result');
+    const docked = kind === 'stuck';
+    this.dock.hidden = !docked;
+    $('screen-play').toggleAttribute('data-docked', docked);
+    this.dock.innerHTML = docked ? this.stuckCardHtml(info) : '';
+    if (!kind || docked) {
       this.overlay.innerHTML = '';
-      return;
-    }
-    if (kind === 'take') this.overlay.innerHTML = this.takeCardHtml(info);
+      this.syncHints();
+      this.dirty = true;
+      if (!kind) return;
+    } else if (kind === 'take') this.overlay.innerHTML = this.takeCardHtml(info);
     else if (kind === 'opening') this.overlay.innerHTML = this.openingCardHtml(info);
-    else if (kind === 'stuck') this.overlay.innerHTML = this.stuckCardHtml(info);
     else this.overlay.innerHTML = this.resultCardHtml(info);
     const avatar = this.overlay.querySelector('.slate-avatar');
     if (avatar) drawAvatar(avatar, info.role, 44);
     this.fitCard();
-    const focus = kind === 'stuck' ? '[data-act="retake"]' : kind === 'result' ? '[data-act="next"]' : null;
-    if (focus) {
-      const button = this.overlay.querySelector(focus);
-      button?.focus({ preventScroll: true });
-      button?.scrollIntoView({ block: 'nearest' });
+    // Enter on the default button must never throw work away: the docked card focuses
+    // Undo (one beat back), not Retake.
+    const button = docked ? this.dock.querySelector('[data-act="undo"]') : kind === 'result' ? this.overlay.querySelector('[data-act="next"]') : null;
+    if (button) {
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: 'nearest' });
     }
+    this.syncHints();
     this.dirty = true;
   }
 
@@ -370,13 +407,25 @@ export class PlayScreen {
   }
 
   stuckCardHtml(info) {
-    return `<div class="card card-stuck" role="dialog" aria-labelledby="stuck-title">
-        <h3 id="stuck-title">The scene isn't working yet</h3>
-        <p>${escapeHtml(info.why)} Step back a beat, or run the take again.</p>
+    const nudge = info.nudges.length
+      ? `<p class="stuck-nudge"><b>Nudge${info.nudges.length > 1 ? ` ${info.nudges.length}` : ''}</b> ${escapeHtml(info.nudges[info.nudges.length - 1])}</p>`
+      : '';
+    // Each button has a full label and a short one for narrow screens; the accessible name
+    // is always the full one.
+    const button = (act, long, short, title, cls = '') =>
+      `<button class="btn${cls}" type="button" data-act="${act}" aria-label="${long}" title="${title}"><span class="long">${long}</span><span class="short">${short}</span></button>`;
+    return `<div class="card-stuck" role="group" aria-labelledby="stuck-title">
+        <div class="stuck-text">
+          <h3 id="stuck-title">The scene isn't working yet</h3>
+          <p class="stuck-why">${escapeHtml(info.why)} <span class="stuck-advice">${escapeHtml(info.advice)}</span></p>
+          ${nudge}
+        </div>
         <div class="card-buttons">
-          <button class="btn" type="button" data-act="undo">Undo</button>
-          <button class="btn btn-primary" type="button" data-act="retake">Retake</button>
-          ${info.canPrev ? '<button class="btn" type="button" data-act="prev">Prev role</button>' : ''}
+          ${button('undo', 'Undo a beat', 'Undo', 'Step back one beat', ' btn-primary')}
+          ${button('retake', 'Retake', 'Retake', 'Clear this take and run it again')}
+          ${info.canPrev ? button('prev', `Re-record Role ${info.prevLetter}`, `Re-record ${info.prevLetter}`, `Go back a role: clears Role ${info.prevLetter}'s take so that you can record it again`) : ''}
+          ${info.nudgeButton ? button('nudge', info.nudgeButton, info.nudges.length ? 'Nudge 2' : 'Nudge?', 'Show a pointer for this scene', ' btn-help') : ''}
+          ${info.canSkip ? button('skip', info.skipButton, 'Skip', 'Open the next scene and leave this one unsolved', ' btn-help') : ''}
         </div>
       </div>`;
   }
@@ -459,9 +508,22 @@ export class PlayScreen {
   syncHints() {
     if (!this.flow) return;
     const { def, level } = this;
-    const hint = hintFor(def);
+    const touch = this.inputKind === 'touch';
+    const hint = hintFor(def, touch);
+    const help = this.flow.hud().help;
+    const nudge = help.nudges[help.nudges.length - 1] ?? '';
+    const calm = this.flow.mode !== 'opening';
+    // A nudge the player asked for stays on screen and takes the hint's place.
+    const nudgeLine = $('nudge-line');
+    const showNudge = Boolean(nudge) && calm;
+    nudgeLine.hidden = !showNudge;
+    nudgeLine.innerHTML = showNudge ? `<b>Nudge${help.nudges.length > 1 ? ` ${help.nudges.length}` : ''}</b> ${escapeHtml(nudge)}` : '';
+    const nudgeButton = $('btn-nudge');
+    const showButton = help.nudge && help.more && calm;
+    nudgeButton.hidden = !showButton;
+    nudgeButton.querySelector('.nudge-label').textContent = help.nudges.length ? 'Another nudge' : 'Need a nudge?';
     const hintLine = $('hint-line');
-    const showHint = Boolean(def.hint) && hint !== level.direction && this.flow.mode !== 'opening';
+    const showHint = Boolean(def.hint) && hint !== level.direction && calm && !showNudge;
     hintLine.textContent = showHint ? hint : '';
     hintLine.hidden = !showHint;
     const control = $('control-hint');
@@ -472,7 +534,8 @@ export class PlayScreen {
         ? '<b>Swipe</b> on the stage to move · <b>tap</b> it to wait a beat'
         : '<kbd>← ↑ ↓ →</kbd> or <kbd>WASD</kbd> move · <kbd>Space</kbd> waits · <kbd>Z</kbd> undoes';
     }
-    $('hints').hidden = !showHint && !showControls;
+    // The docked card takes the hints' place while it is up.
+    $('hints').hidden = !this.dock.hidden || (!showHint && !showControls && !showNudge && !showButton);
   }
 
   /** Rebuilds every HUD value from the flow. */
@@ -506,12 +569,17 @@ export class PlayScreen {
     else if (hud.preview) status = `<b>Watching the tape${hud.taped > 1 ? 's' : ''}</b> · Role${hud.taped > 1 ? 's' : ''} ${listLetters(hud.taped)} alone`;
     else status = `<b>Take ${hud.takeNo}</b> of ${hud.takeTotal}${tapeText} · Role ${style.letter}<span class="role-long">, ${escapeHtml(style.name)}</span>`;
     $('take-status').innerHTML = status;
-    const stepText = hud.preview ? '' : ` · ${hud.taped ? 'Your steps' : 'Steps'} <b>${hud.steps}</b>${hud.par === null ? '' : ` · Par ${hud.par}`}`;
+    // Par counts every move that is tried, a bump into a wall included, and so does this.
+    const stepText = hud.preview ? '' : ` · <span title="Every move you try counts, bumps included. Waits are free.">${hud.taped ? 'Your moves' : 'Moves'} <b>${hud.steps}</b>${hud.par === null ? '' : ` · Par ${hud.par}`}</span>`;
     $('beat-status').innerHTML = `Beat <b>${hud.beat}</b>/${hud.beats}${stepText}${hud.flubs ? ` · <span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? '' : 's'}</span>` : ''}`;
     $('btn-undo').disabled = !hud.canUndo;
     $('btn-retake').disabled = !hud.canRetake;
     $('btn-prev').disabled = !hud.canPrev;
-    $('btn-prev').title = !hud.canPrev && hud.taped ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P)';
+    const prevTitle = hud.canPrev
+      ? `Back to Role ${hud.prevLetter} (P): clears its take so you can record it again. Undo straight after brings it back.`
+      : hud.taped ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P): there is no earlier role yet';
+    $('btn-prev').title = prevTitle;
+    $('btn-prev').setAttribute('aria-label', hud.canPrev ? `Go back to Role ${hud.prevLetter} and clear its take` : 'Go back to the previous role');
     $('btn-hold').disabled = !hud.canHold;
     $('btn-wait').disabled = !hud.canWait;
     $('btn-tapes').disabled = !hud.canTapes;
@@ -544,7 +612,7 @@ export class PlayScreen {
       liveRole: view.liveRole,
       taped: view.taped,
       mode: view.mode,
-      paths: this.showPaths && view.mode !== 'opening' ? this.paths : [],
+      paths: this.showPaths ? view.paths : [],
       curtain: this.curtainValue(now),
       time: now,
       reduced: this.reduced,
@@ -560,6 +628,10 @@ export class PlayScreen {
       index: this.index,
       curtain: this.curtainValue(this.now()),
       showPaths: this.showPaths,
+      inputKind: this.inputKind,
+      // The tape routes as drawn: how many tiles, how many flubs, and whether the route
+      // has left the tape's undisturbed path.
+      routes: this.flow ? this.flow.paths().map((path) => ({ stops: path.stops.length, flubs: path.flubs.length, changed: path.solo !== null, end: path.stops.at(-1) })) : [],
       ...(this.flow ? this.flow.summary() : { phase: 'idle' }),
     };
   }

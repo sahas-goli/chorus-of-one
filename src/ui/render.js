@@ -801,8 +801,9 @@ export class StageRenderer {
   }
 
   /**
-   * Where each tape goes when nobody interferes: a dashed line in the role's colour through
-   * the tiles it visits (drawn on the floor, under everything that stands on it).
+   * Where each tape goes as the takes stand now: a dashed line in the role's colour through
+   * the tiles it visits (drawn on the floor, under everything that stands on it). When that
+   * differs from the tape's undisturbed route, the old route stays as a faint dotted line.
    */
   drawPaths(ctx, paths) {
     const { T } = this;
@@ -810,21 +811,44 @@ export class StageRenderer {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (const { role, stops } of paths) {
-      if (stops.length < 2) continue;
+    for (const { role, stops, solo = null } of paths) {
+      const style = roleStyle(role);
       const shift = (role - (count - 1) / 2) * T * 0.14;
-      ctx.strokeStyle = roleStyle(role).colour;
+      const at = (stop) => [this.gx + (stop.x + 0.5) * T + shift, this.gy + (stop.y + 0.5) * T + shift];
+      const line = (points) => {
+        ctx.beginPath();
+        points.forEach((stop, i) => {
+          const [sx, sy] = at(stop);
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+      };
+      if (solo && solo.length > 1) {
+        // The route the tape took before anyone got in its way.
+        const r = Math.max(4.5, T * 0.13);
+        ctx.strokeStyle = style.colour;
+        ctx.globalAlpha = 0.24;
+        ctx.lineWidth = Math.max(1, T * 0.04);
+        ctx.setLineDash([T * 0.05, T * 0.12]);
+        line(solo);
+        ctx.setLineDash([]);
+        ctx.fillStyle = style.colour;
+        for (const stop of solo.slice(1)) {
+          if (stops.some((s) => s.x === stop.x && s.y === stop.y)) continue;
+          const [sx, sy] = at(stop);
+          ctx.beginPath();
+          ctx.arc(sx, sy, r * 0.42, 0, TAU);
+          ctx.fill();
+        }
+      }
+      if (stops.length < 2) continue;
+      ctx.strokeStyle = style.colour;
       ctx.globalAlpha = 0.6;
       ctx.lineWidth = Math.max(1.5, T * 0.06);
       ctx.setLineDash([T * 0.14, T * 0.1]);
-      ctx.beginPath();
-      stops.forEach((stop, i) => {
-        const sx = this.gx + (stop.x + 0.5) * T + shift;
-        const sy = this.gy + (stop.y + 0.5) * T + shift;
-        if (i === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      });
-      ctx.stroke();
+      line(stops);
+      ctx.setLineDash([]);
     }
     ctx.restore();
   }
@@ -832,7 +856,8 @@ export class StageRenderer {
   /**
    * The beat each tape arrives on each tile, as a small numbered chip in the tile's top-left
    * corner: clear of the mark's cross, and drawn above the actors so one is never hidden
-   * under somebody's entrance.
+   * under somebody's entrance. A tile the tape is blocked on gets a "!" in its top-right
+   * corner.
    */
   drawPathStops(ctx, paths) {
     const { T } = this;
@@ -843,7 +868,8 @@ export class StageRenderer {
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = 0.95;
     const taken = new Map();
-    for (const { role, stops } of paths) {
+    const banged = new Map();
+    for (const { role, stops, flubs = [] } of paths) {
       const style = roleStyle(role);
       stops.forEach((stop, i) => {
         if (i === 0) return;
@@ -862,6 +888,26 @@ export class StageRenderer {
         ctx.fillStyle = style.light;
         ctx.fillText(String(stop.beat), sx, sy + r * 0.08);
       });
+      // One "!" per tape and tile, however many beats the tape loses there.
+      const seen = new Set();
+      for (const flub of flubs) {
+        const key = `${flub.x},${flub.y}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const slot = banged.get(key) ?? 0;
+        banged.set(key, slot + 1);
+        const fx = this.gx + (flub.x + 1) * T - r - 1.5 - slot * (r * 2 + 1);
+        const fy = this.gy + flub.y * T + r + 1.5;
+        ctx.fillStyle = '#fffaf0';
+        ctx.strokeStyle = style.colour;
+        ctx.lineWidth = Math.max(1, T * 0.035);
+        ctx.beginPath();
+        ctx.arc(fx, fy, r * 0.9, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#c62f47';
+        ctx.fillText('!', fx, fy + r * 0.08);
+      }
     }
     ctx.restore();
   }
@@ -1291,6 +1337,135 @@ export class TitleRenderer {
       ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
     }
     ctx.restore();
+  }
+}
+
+/* ----------------------------------------------------------- curtain call */
+
+/**
+ * The finale: the whole cast on a bare stage, walking on and bowing. `draw` is given the
+ * moment from `finaleMoment` (model.js), which holds all of the timing.
+ */
+export class FinaleRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.W = 0;
+    this.H = 0;
+    this.dpr = 1;
+  }
+
+  /** Re-reads the canvas box. Returns true when the size changed. */
+  resize() {
+    const W = Math.max(50, Math.round(this.canvas.clientWidth));
+    const H = Math.max(50, Math.round(this.canvas.clientHeight));
+    const dpr = backingScale(W, H);
+    if (W === this.W && H === this.H && dpr === this.dpr) return false;
+    this.W = W;
+    this.H = H;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(W * dpr);
+    this.canvas.height = Math.round(H * dpr);
+    return true;
+  }
+
+  /**
+   * @param {object} moment from finaleMoment
+   * @param {number} time ms, for the curtain sway and the audience
+   * @param {boolean} reduced reduced motion: no sway, no bobbing, no confetti
+   */
+  draw(moment, time, reduced) {
+    const { ctx, W, H, dpr } = this;
+    if (!W) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const m = frameMetrics(W, H);
+    m.apron = clamp(H * 0.1, 30, 70);
+    m.open.h = H - m.f - m.apron;
+    m.valance = clamp(H * 0.085, 22, 64);
+    const { open } = m;
+    const cast = moment.actors.length;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(open.x, open.y, open.w, open.h);
+    ctx.clip();
+    // Upstage wall, then a deep floor of boards running to the footlights.
+    const back = ctx.createLinearGradient(0, open.y, 0, open.y + open.h);
+    back.addColorStop(0, '#120a10');
+    back.addColorStop(1, '#2a1820');
+    ctx.fillStyle = back;
+    ctx.fillRect(open.x, open.y, open.w, open.h);
+    const floorY = open.y + open.h * 0.62;
+    const T = clamp(Math.min(open.w / (cast * 1.7 + 1), open.h * 0.3), 34, 190);
+    const board = Math.max(24, Math.round(T * 0.6));
+    const cols = Math.ceil(open.w / board) + 1;
+    const rows = Math.ceil((open.y + open.h - floorY) / board) + 1;
+    for (let gy = 0; gy < rows; gy += 1) {
+      for (let gx = 0; gx < cols; gx += 1) drawBoards(ctx, open.x + gx * board, floorY + gy * board, board, gx, gy, -6);
+    }
+    const lip = ctx.createLinearGradient(0, floorY, 0, floorY + board * 0.7);
+    lip.addColorStop(0, 'rgba(10,4,8,0.75)');
+    lip.addColorStop(1, 'rgba(10,4,8,0)');
+    ctx.fillStyle = lip;
+    ctx.fillRect(open.x, floorY, open.w, board * 0.7);
+
+    // One warm pool of light per actor, then the actors on the bow line.
+    const footY = open.y + open.h * 0.86;
+    const place = (actor) => open.x + actor.x * open.w;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const actor of moment.actors) {
+      const cx = place(actor);
+      const pool = ctx.createRadialGradient(cx, footY, 0, cx, footY, T * 1.5);
+      pool.addColorStop(0, 'rgba(255,214,140,0.26)');
+      pool.addColorStop(0.6, 'rgba(255,200,120,0.08)');
+      pool.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.fillStyle = pool;
+      ctx.beginPath();
+      ctx.ellipse(cx, footY, T * 1.5, T * 0.6, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+    for (const actor of moment.actors) {
+      const cx = place(actor);
+      const hop = actor.walking >= 0 ? Math.abs(Math.sin(actor.walking * Math.PI * 6)) * T * 0.09 : 0;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(cx, footY + T * 0.02, T * 0.34, T * 0.1, 0, 0, TAU);
+      ctx.fill();
+      // A bow: the whole figure dips towards its feet and leans a little.
+      drawActor(ctx, cx, footY, T * 1.25, actor.role, { facing: actor.facing, time, hop, squash: actor.bow * 0.3, wobble: actor.bow * 0.1 * (actor.role % 2 ? -1 : 1), reduced });
+    }
+
+    // Confetti from the flies once the bows begin.
+    if (!reduced && moment.party >= 0) {
+      const colours = [GOLD, '#f4ecd8', ...ROLE_STYLES.map((style) => style.colour), '#d2434c'];
+      for (let i = 0; i < 110; i += 1) {
+        const t = (moment.party - hash(i, 4) * 1800) / 1000;
+        if (t < 0) continue;
+        const y = open.y + (60 + hash(i, 3) * 110) * t + 26 * t * t;
+        if (y > open.y + open.h + 10) continue;
+        const x = open.x + hash(i, 1) * open.w + (hash(i, 2) - 0.5) * 60 * t + Math.sin(t * 3 + i) * 10;
+        const size = 3 + hash(i, 6) * 5;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(t * (2 + hash(i, 5) * 6));
+        ctx.fillStyle = colours[i % colours.length];
+        ctx.fillRect(-size / 2, -size / 4, size, size / 2);
+        ctx.restore();
+      }
+    }
+    const vignette = ctx.createRadialGradient(W / 2, footY - T * 0.5, Math.min(open.w, open.h) * 0.3, W / 2, footY - T * 0.5, Math.max(open.w, open.h) * 0.8);
+    vignette.addColorStop(0, 'rgba(10,5,14,0)');
+    vignette.addColorStop(1, 'rgba(10,5,14,0.55)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(open.x, open.y, open.w, open.h);
+    drawCurtains(ctx, open, moment.curtain, time, reduced);
+    drawValance(ctx, open, m.valance);
+    ctx.restore();
+    drawFrame(ctx, W, H, m);
+    drawFootlights(ctx, W, H, m, 1);
+    drawAudience(ctx, W, H, m, time, moment.applause, reduced);
   }
 }
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Browser smoke test against the shipped scenes (src/levels.js): plays scenes from their
- * stored solutions with real key presses, solves all 18 through the ?test=1 hook, checks
- * the phone layout, and saves screenshots to docs/screenshots/.
+ * stored solutions with real key presses, solves every scene through the ?test=1 hook, checks
+ * the stuck card, nudges, skipping, the curtain-call finale and the phone layouts, and saves
+ * screenshots to docs/screenshots/.
  *
  *   npm run e2e            checks only
  *   npm run screenshots    the same run, and writes docs/screenshots/*.png
@@ -83,8 +84,9 @@ async function main() {
   const problems = [];
   const browser = await chromium.launch();
   const watch = (page) => {
+    // Warnings count too: the game must not provoke the browser (autoplay policy, for one).
     page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
+      if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
     });
     page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
     page.on('requestfailed', (request) => problems.push(`request failed: ${request.url()}`));
@@ -139,6 +141,30 @@ async function main() {
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return inside && (top === el || el.contains(top));
   }, selector);
+  /**
+   * Waits until a movement key would be played: keys typed past a take's last beat are
+   * dropped until the next role's card has been up for a moment (flow.js, KEY_GUARD_MS).
+   */
+  const ready = (page) => page.waitForFunction(() => window.__chorus.state().acceptsMoves, null, { timeout: 20000 });
+  /** True when two boxes share no pixel. */
+  const apart = (a, b) => a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
+  /** The docked "not working yet" card leaves the whole stage in view, inside the window. */
+  const dockedClear = async (page, what) => {
+    const size = page.viewportSize();
+    const card = await page.locator('.card-stuck').boundingBox();
+    const stage = await page.locator('#stage').boundingBox();
+    assert.ok(card && stage, `${what}: the card and the stage are rendered`);
+    assert.ok(apart(card, stage), `${what}: the card does not cover the stage`);
+    assert.ok(card.x >= 0 && card.y >= 0 && card.x + card.width <= size.width + 0.5 && card.y + card.height <= size.height + 0.5, `${what}: the card is inside the window`);
+    assert.ok(stage.height >= 149 && stage.y >= 0 && stage.y + stage.height <= size.height + 0.5, `${what}: the stage is still shown whole (${stage.height}px high)`);
+    for (const act of ['undo', 'retake']) {
+      const box = await page.locator(`.card-stuck [data-act="${act}"]`).boundingBox();
+      assert.ok(box && box.height >= 43.5 && box.y + box.height <= size.height + 0.5, `${what}: ${act} is reachable`);
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${what}: no horizontal scroll`);
+  };
+  /** A take for the first scene that ends beside the mark: the long way round. */
+  const wrongWay = 'LLDDDRR';
 
   try {
     /* ---------------- desktop: title, attract replay, scene select ---------------- */
@@ -147,6 +173,11 @@ async function main() {
     watch(page);
     await page.goto(base);
     await page.waitForSelector('#screen-title:not([hidden])');
+    // Escape is a key press but not a user activation: it must not wake the audio context
+    // (Chromium would log "The AudioContext was not allowed to start").
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    assert.deepEqual(problems, [], 'Escape as the first key on the title logs nothing');
     assert.equal((await page.evaluate(() => window.__chorus.attract())).sceneId, finale.id, 'the title replays the last scene with the most roles');
     await page.waitForFunction(() => window.__chorus.attract().beat >= 3, null, { timeout: 15000 });
     await shot(page, 'title');
@@ -206,7 +237,7 @@ async function main() {
     await page.keyboard.press('r');
     await page.keyboard.press('h');
     await page.waitForSelector('.card-stuck');
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.act), 'retake', 'F17: the card focuses Retake');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.act), 'undo', 'the card focuses Undo, so Enter cannot wipe the take');
     await page.keyboard.press('p');
     await page.waitForTimeout(200);
     assert.ok(await page.isVisible('.card-stuck'), 'F08: P with no earlier role leaves the card up');
@@ -215,15 +246,79 @@ async function main() {
     await page.waitForTimeout(200);
     assert.ok(await page.isVisible('.card-stuck'), 'F09: a stage click does not retake');
     assert.equal((await state(page)).beat, first.beats);
-    await page.waitForTimeout(300);
-    await shot(page, 'not-working-yet');
     await page.keyboard.press('r');
+
+    /* ---------------- stuck: docked card, nudge, skip ---------------- */
+    assert.equal(first.id, 'a1s1', 'the wrong-way take below is written for the first scene');
+    assert.match(await page.locator('#beat-status').textContent(), /Moves 0/, 'the counter is labelled for what it counts');
+    assert.equal((await state(page)).fails, 1, 'one curtain has fallen on a scene that was not working');
+    await press(page, wrongWay);
+    await page.waitForSelector('.card-stuck');
+    assert.match(await page.locator('#beat-status').textContent(), /Moves 7/);
+    await dockedClear(page, 'desktop');
+    assert.equal(await page.locator('#stage-overlay .card-stuck').count(), 0, 'the card is docked, not laid over the stage');
+    assert.equal(await page.locator('.card-stuck [data-act="skip"]').count(), 0, 'no skip after two failed curtains');
+    assert.match(await page.locator('.card-stuck [data-act="nudge"]').textContent(), /Need a nudge\?/, 'a nudge is offered after the second failed curtain');
+    await page.waitForTimeout(400);
+    await shot(page, 'not-working-yet');
+    // Enter on the default button steps back one beat and keeps the take.
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => window.__chorus.session.live), wrongWay.slice(0, -1), 'Enter on the card undoes one beat');
+    assert.ok(await page.isVisible('#btn-nudge'), 'the nudge button stays within reach while playing');
+    await page.keyboard.press('n');
+    assert.equal((await page.locator('#nudge-line').textContent()).replace(/^Nudge\s*/, ''), first.nudge, 'N shows the nudge');
+    assert.equal((await state(page)).nudgesShown, 1);
+    await page.waitForTimeout(300);
+    await shot(page, 'nudge');
+    await press(page, wrongWay.slice(-1));
+    await page.waitForSelector('.card-stuck');
+    assert.match(await page.locator('.card-stuck .stuck-nudge').textContent(), new RegExp(first.nudge.slice(0, 30)), 'the card repeats the nudge');
+    await page.click('.card-stuck [data-act="nudge"]');
+    assert.match(await page.locator('.card-stuck .stuck-nudge').textContent(), new RegExp(first.nudge2.slice(0, 30)), 'a second, stronger nudge follows');
+    assert.equal(await page.locator('.card-stuck [data-act="nudge"]').count(), 0, 'no third nudge is promised');
+    await page.keyboard.press('r');
+    await press(page, wrongWay);
+    await page.waitForSelector('.card-stuck [data-act="skip"]');
+    assert.equal((await state(page)).fails, 4, 'Skip scene appears after the fourth failed curtain');
+    await dockedClear(page, 'desktop with nudge and skip');
+    await page.waitForTimeout(400);
+    await shot(page, 'not-working-skip');
+    // The count and the nudges survive a reload; so does a skip.
+    await page.reload();
+    await page.waitForSelector('#screen-title:not([hidden])');
+    await open(page, first, { keep: true });
+    await page.keyboard.press('Enter');
+    // The rehearsal comes back at its curtain; a restored curtain is not counted again.
+    await page.waitForSelector('.card-stuck [data-act="skip"]');
+    assert.equal((await state(page)).fails, 4, 'failed curtains are remembered across a reload');
+    await page.click('.card-stuck [data-act="skip"]');
+    await waitPhase(page, 'intro');
+    const skippedTo = await state(page);
+    assert.equal(skippedTo.sceneId, LEVELS[1].id, 'Skip scene opens the next scene');
+    assert.deepEqual(skippedTo.solved, [], 'a skipped scene is not marked solved');
+    assert.deepEqual(Object.keys(await page.evaluate(() => window.__chorus.save().skipped)), [first.id]);
+    await page.reload();
+    await page.waitForSelector('#screen-title:not([hidden])');
+    assert.match(await page.locator('#btn-play').textContent(), /Continue/);
+    await page.click('#btn-scenes');
+    await page.waitForSelector('#screen-select:not([hidden]) .scene-card');
+    assert.equal(await page.locator('.scene-card.skipped').count(), 1, 'the scene list shows the skipped scene');
+    assert.equal(await page.locator('.scene-card.solved').count(), 0);
+    assert.match(await page.locator('.scene-card.skipped').getAttribute('aria-label'), /Skipped, not solved yet/);
+    assert.equal(await page.locator('.scene-card:not([disabled])').count(), 2, 'skipping opened exactly one more scene');
+    assert.match(await page.locator('#select-progress').textContent(), /0 of \d+ scenes solved · 1 skipped/);
+    await page.waitForTimeout(200);
+    await shot(page, 'scene-select-skipped');
+    await page.click('.scene-card.skipped');
+    await waitPhase(page, 'intro');
+    await page.keyboard.press('Enter');
 
     await playRoles(page, first);
     const solvedAt = Date.now();
     const solved = await state(page);
     assert.equal(solved.status, 'solved', 'the stored solution solves the first scene');
     assert.ok(solved.solved.includes(first.id), 'the solve was saved');
+    assert.deepEqual(await page.evaluate(() => window.__chorus.save().skipped), {}, 'solving a skipped scene clears the skip');
     await waitPhase(page, 'result');
     assert.ok(Date.now() - solvedAt < 3800, `F21: result card about 3 s after the last key (${Date.now() - solvedAt} ms)`);
     await page.waitForSelector('.card-result [data-act="next"]');
@@ -270,8 +365,17 @@ async function main() {
 
     // F26: the menu pauses the curtain and the card.
     await load(page, duet);
+    // Typed-ahead keys: role A's take is over after its last beat, and the extra presses
+    // must not become the first beats of role B.
     await press(page, duet.solution[0]);
+    await press(page, 'LLW');
     assert.equal((await state(page)).phase, 'interlude', 'curtain falls between takes');
+    await page.waitForSelector('.card-take', { timeout: 5000 });
+    await page.waitForFunction(() => window.__chorus.state().liveRole === 1);
+    assert.equal((await state(page)).beat, 0, 'keys typed past the last beat do not leak into the next take');
+    await page.waitForTimeout(450);
+    await shot(page, 'curtain-card');
+    // F26: the menu pauses the card and the curtain.
     await page.keyboard.press('Escape');
     await page.waitForSelector('#dlg-menu[open]');
     await page.waitForTimeout(4500);
@@ -281,8 +385,15 @@ async function main() {
     await page.keyboard.press('Escape');
     await waitPhase(page, 'play');
     await page.waitForTimeout(450);
+    assert.equal((await state(page)).beat, 0);
     const half = Math.min(3, duet.beats - 1);
     await press(page, duet.solution[1].slice(0, half));
+    // P says what it throws away, and undo straight after brings it back.
+    await page.keyboard.press('p');
+    assert.match(await page.locator('#toast').textContent(), /Role A's take cleared · Z brings it back/);
+    await page.keyboard.press('z');
+    assert.equal(await page.evaluate(() => window.__chorus.session.live), duet.solution[1].slice(0, half));
+    assert.match(await page.locator('#btn-prev').getAttribute('title'), /clears its take/);
     await page.waitForTimeout(700);
     await shot(page, 'mid-play-echo');
 
@@ -314,6 +425,7 @@ async function main() {
     await playRoles(page, props, roles(props) - 1);
     const lastScript = props.solution[roles(props) - 1];
     const cut = Math.ceil(props.beats * 0.55);
+    await ready(page);
     await press(page, lastScript.slice(0, cut));
     await page.waitForTimeout(700);
     await shot(page, 'crate-door-mid-play');
@@ -340,7 +452,7 @@ async function main() {
     assert.equal(await page.locator('.track-row[data-taped] .cell:not(.k-empty)').count(), taped * tapes.beats, 'taped scripts are readable from the start');
     assert.match(await page.locator('.track-row[data-taped] .role-state').first().textContent(), /on tape/);
     assert.match(await page.locator('#take-status').textContent(), new RegExp(`Take 1 of ${roles(tapes) - taped}.*${taped} on tape`), 'F12: takes count the player\'s roles');
-    assert.match(await page.locator('#beat-status').textContent(), /Your steps 0/, 'F12: the tapes\' steps are not charged to the player');
+    assert.match(await page.locator('#beat-status').textContent(), /Your moves 0/, 'F12: the tapes\' moves are not charged to the player');
     if (tapeLevel.par !== null) {
       const mine = tapeLevel.par - countSteps(tapes.given);
       assert.match(await page.locator('#beat-status').textContent(), new RegExp(`Par ${mine}\\b`), 'F12: par is for the player\'s part');
@@ -369,7 +481,14 @@ async function main() {
     assert.equal((await state(page)).showPaths, true);
 
     const cutTape = Math.ceil(tapes.beats / 2);
+    const untouched = (await state(page)).routes;
     await press(page, tapes.solution[taped].slice(1, cutTape));
+    // The floor paths follow what the tape really does once it has been blocked.
+    const bent = (await state(page)).routes;
+    if ((await state(page)).flubs > 0) {
+      assert.ok(bent.some((route) => route.changed && route.flubs > 0), 'a blocked tape\'s path is redrawn from its real route');
+      assert.notDeepEqual(bent.map((route) => route.end), untouched.map((route) => route.end));
+    }
     await page.waitForTimeout(2400);
     await shot(page, 'tapes-mid-play');
     await playRoles(page, tapes, roles(tapes), taped, cutTape);
@@ -398,6 +517,27 @@ async function main() {
     assert.equal((await state(page)).solved.length, LEVELS.length, 'all scenes saved as solved');
     assert.match(await page.locator('.card-result [data-act="next"]').textContent(), /Curtain call/, 'the last scene leads to the curtain call');
     assert.equal((await state(page)).sceneId, last.id);
+
+    /* ---------------- the curtain-call finale ---------------- */
+    await page.click('.card-result [data-act="next"]');
+    await page.waitForSelector('#screen-finale:not([hidden])');
+    assert.equal((await state(page)).screen, 'finale', 'the last scene ends in a finale, not straight in the credits');
+    assert.match(await page.locator('#btn-finale').textContent(), /Skip/, 'the finale can be skipped');
+    await page.waitForSelector('#finale-text.shown');
+    assert.match(await page.locator('#finale-ribbons').textContent(), /\d+ of \d+ ribbons|all \d+ ribbons/, 'the finale counts the ribbons');
+    await page.waitForTimeout(700);
+    await shot(page, 'finale');
+    await page.waitForFunction(() => window.__chorus.finale().done, null, { timeout: 15000 });
+    assert.match(await page.locator('#btn-finale').textContent(), /Credits/);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#screen-credits:not([hidden])');
+    assert.ok(await page.isVisible('#finale-line'), 'the credits follow the finale');
+    assert.doesNotMatch(await page.locator('.credits-body').textContent(), /tested it/, 'the credits claim only what is true');
+    assert.deepEqual(problems, [], 'the finale runs without errors');
+    await page.evaluate((id) => window.__chorus.loadScene(id), last.id);
+    await page.evaluate((scripts) => window.__chorus.solveWith(scripts), last.solution);
+    await page.evaluate(() => window.__chorus.skip());
+    await waitPhase(page, 'result');
     await page.click('.card-result [data-act="scenes"]');
     await page.waitForSelector('#screen-select:not([hidden]) .scene-card');
     assert.equal(await page.locator('.scene-card:not([disabled])').count(), LEVELS.length, 'everything is open once solved');
@@ -466,6 +606,17 @@ async function main() {
     await load(quiet, first);
     await playRoles(quiet, first);
     await waitPhase(quiet, 'result');
+    // With reduced motion the finale is one still picture, finished at once.
+    await quiet.evaluate((id) => window.__chorus.loadScene(id), last.id);
+    await quiet.evaluate((scripts) => window.__chorus.solveWith(scripts), last.solution);
+    await quiet.keyboard.press('Enter');
+    await waitPhase(quiet, 'result');
+    await quiet.click('.card-result [data-act="next"]');
+    await quiet.waitForSelector('#screen-finale:not([hidden])');
+    await quiet.waitForFunction(() => window.__chorus.finale().done);
+    assert.equal(await quiet.evaluate(() => window.__chorus.finale().length), 0, 'reduced motion: the finale does not animate');
+    await quiet.keyboard.press('Escape');
+    await quiet.waitForSelector('#screen-credits:not([hidden])');
     await calm.close();
 
     /* ---------------- phone: 360 x 640 ---------------- */
@@ -487,6 +638,14 @@ async function main() {
     await shot(mobile, 'mobile-scene-select');
     await open(mobile, duet);
     assert.match(await mobile.locator('.slate-prompt').textContent(), /Tap to begin/);
+    // Touch wording: a hint that names keys has a twin that names gestures and buttons.
+    for (const def of LEVELS.filter((d) => d.hintTouch)) {
+      await open(mobile, def);
+      const hint = await mobile.locator('#hint-line').textContent();
+      assert.equal(hint, def.hintTouch, `${def.id}: the touch hint is shown on a touch screen`);
+      assert.doesNotMatch(hint, /Arrow keys|WASD|Space\b|\b[HPZ] (holds|goes|takes)/, `${def.id}: no key names on touch`);
+    }
+    await open(mobile, duet);
     await mobile.touchscreen.tap(180, 320);
     await waitPhase(mobile, 'play');
     assert.equal((await state(mobile)).beat, 0, 'the tap that lifts the card is not a wait');
@@ -559,7 +718,65 @@ async function main() {
     const controls = await mobile.locator('#btn-prev').boundingBox();
     assert.ok(controls.y + controls.height <= 640.5, 'controls stay on screen in the finale');
     await shot(mobile, 'mobile-finale');
+
+    // The docked card on a small phone: the worst case is the scene with the most roles,
+    // with a nudge showing.
+    await mobile.tap('#btn-hold');
+    await ready(mobile);
+    await waitPhase(mobile, 'play');
+    await mobile.tap('#btn-hold');
+    await mobile.waitForSelector('.card-stuck');
+    await dockedClear(mobile, '360x640');
+    await mobile.tap('.card-stuck [data-act="retake"]');
+    await mobile.tap('#btn-hold');
+    await mobile.waitForSelector('.card-stuck [data-act="nudge"]');
+    await mobile.tap('.card-stuck [data-act="nudge"]');
+    await mobile.waitForSelector('.card-stuck .stuck-nudge');
+    await dockedClear(mobile, '360x640 with a nudge');
+    assert.equal(await mobile.evaluate(() => document.activeElement?.dataset.act), 'undo');
+    await mobile.waitForTimeout(400);
+    await shot(mobile, 'mobile-not-working');
+    await mobile.tap('.card-stuck [data-act="undo"]');
+    assert.equal((await state(mobile)).beat, finale.beats - 1, 'Undo on the card steps back one beat');
     await phone.close();
+
+    /* ---------------- phone: 390 x 844 ---------------- */
+    const tall = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+    const big = await tall.newPage();
+    watch(big);
+    await big.goto(base);
+    await big.waitForSelector('#screen-title:not([hidden])');
+    await open(big, first);
+    assert.equal(await big.locator('#hint-line').textContent(), first.hintTouch);
+    await big.touchscreen.tap(195, 420);
+    await waitPhase(big, 'play');
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await big.tap('#btn-hold');
+      await big.waitForSelector('.card-stuck');
+      if (attempt === 0) await big.tap('.card-stuck [data-act="retake"]');
+    }
+    assert.match(await big.locator('.card-stuck').textContent(), /Nudge\?/);
+    await dockedClear(big, '390x844');
+    await big.tap('.card-stuck [data-act="nudge"]');
+    await dockedClear(big, '390x844 with a nudge');
+    await big.waitForTimeout(400);
+    await shot(big, 'mobile-nudge');
+    await big.tap('.card-stuck [data-act="retake"]');
+    assert.match(await big.locator('#toast').textContent(), /Undo brings it back/, 'toasts name buttons, not keys, on touch');
+    // The finale on a phone.
+    await big.evaluate((id) => window.__chorus.loadScene(id), last.id);
+    await big.evaluate((scripts) => window.__chorus.solveWith(scripts), last.solution);
+    await big.evaluate(() => window.__chorus.skip());
+    await waitPhase(big, 'result');
+    await big.tap('.card-result [data-act="next"]');
+    await big.waitForSelector('#finale-text.shown');
+    await big.waitForFunction(() => window.__chorus.finale().done, null, { timeout: 15000 });
+    const finaleButton = await big.locator('#btn-finale').boundingBox();
+    assert.ok(finaleButton.y + finaleButton.height <= 844.5 && finaleButton.height >= 44, 'the finale button is on screen on a phone');
+    await shot(big, 'mobile-finale-bow');
+    await big.tap('#btn-finale');
+    await big.waitForSelector('#screen-credits:not([hidden])');
+    await tall.close();
 
     /* ---------------- phone landscape: 740 x 360 ---------------- */
     const wide = await browser.newContext({ viewport: { width: 740, height: 360 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -592,6 +809,20 @@ async function main() {
     assert.ok(await noScroll(land), 'no horizontal scroll in landscape');
     await land.waitForTimeout(2400);
     await shot(land, 'landscape-play');
+    // The docked card in landscape sits beside the stage.
+    await land.tap('#btn-hold');
+    await ready(land);
+    await waitPhase(land, 'play');
+    await land.tap('#btn-hold');
+    await land.waitForSelector('.card-stuck');
+    await dockedClear(land, '740x360');
+    await land.tap('.card-stuck [data-act="retake"]');
+    await land.tap('#btn-hold');
+    await land.waitForSelector('.card-stuck [data-act="nudge"]');
+    await land.tap('.card-stuck [data-act="nudge"]');
+    await dockedClear(land, '740x360 with a nudge');
+    await land.waitForTimeout(400);
+    await shot(land, 'landscape-not-working');
     await wide.close();
 
     assert.deepEqual(problems, [], 'no console errors or failed requests');

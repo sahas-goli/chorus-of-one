@@ -5,7 +5,22 @@
 
 const NOTES = { C5: 523.25, E5: 659.25, G5: 783.99, C6: 1046.5, E6: 1318.5, G4: 392.0, C4: 261.63, E4: 329.63 };
 
-export function createAudio({ muted = false } = {}) {
+/**
+ * Whether the browser will let audio start now. Creating or resuming an AudioContext
+ * outside a user activation logs a warning, so `unlock` asks first. Browsers that report
+ * activation are believed; for the others, a key that is never an activation (Escape, a
+ * bare modifier, Tab) is turned down.
+ * @param {Event} [event] the event `unlock` was called from, if any
+ * @param {{userActivation?: {isActive: boolean, hasBeenActive: boolean}}} [nav]
+ */
+export function gestureAllowsAudio(event, nav = globalThis.navigator) {
+  const activation = nav?.userActivation;
+  if (activation && typeof activation.hasBeenActive === 'boolean') return activation.isActive || activation.hasBeenActive;
+  if (event?.type === 'keydown') return !['Escape', 'Esc', 'Shift', 'Control', 'Alt', 'Meta', 'Tab', 'CapsLock'].includes(event.key);
+  return true;
+}
+
+export function createAudio({ muted = false, allowed = gestureAllowsAudio } = {}) {
   let ctx = null;
   let master = null;
   let noise = null;
@@ -202,8 +217,14 @@ export function createAudio({ muted = false } = {}) {
   };
 
   return {
-    /** Call from a user gesture (click, key, touch) to start audio. */
-    unlock() {
+    /**
+     * Call from a user gesture (click, key, touch) to start audio. Does nothing, quietly,
+     * until the browser counts a gesture as a user activation.
+     * @param {Event} [event]
+     */
+    unlock(event) {
+      if (ctx && ctx.state === 'running') return;
+      if (!allowed(event)) return;
       if (!ensure()) return;
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     },

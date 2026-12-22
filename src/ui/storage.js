@@ -10,6 +10,8 @@ export const SAVE_VERSION = 1;
  * @returns {{version: number,
  *   solved: Record<string, {clean: boolean, improv: boolean, brisk: boolean, steps: number|null}>,
  *   progress: {id: string, recorded: string[], live: string}|null,
+ *   skipped: Record<string, true>,
+ *   help: Record<string, {fails: number, shown: number}>,
  *   settings: {muted: boolean, reducedMotion: boolean|null, unlockAll: boolean, seenControls: boolean}}}
  */
 export function defaultSave() {
@@ -17,11 +19,16 @@ export function defaultSave() {
     version: SAVE_VERSION,
     solved: {},
     progress: null,
+    // Scenes passed over with "Skip scene": open, but not solved (PRD 4.7).
+    skipped: {},
+    // Failed curtains and nudges already shown, per scene that is not solved yet.
+    help: {},
     settings: { muted: false, reducedMotion: null, unlockAll: false, seenControls: false },
   };
 }
 
 const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+const count = (value) => (Number.isInteger(value) && value > 0 ? Math.min(value, 999) : 0);
 
 function readProgress(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || typeof raw.live !== 'string') return null;
@@ -59,6 +66,18 @@ export function parseSave(text, ids) {
       };
     }
   }
+  if (raw.skipped && typeof raw.skipped === 'object' && !Array.isArray(raw.skipped)) {
+    for (const id of Object.keys(raw.skipped)) {
+      if (raw.skipped[id] === true && known(id) && id !== '__proto__' && !save.solved[id]) save.skipped[id] = true;
+    }
+  }
+  if (raw.help && typeof raw.help === 'object' && !Array.isArray(raw.help)) {
+    for (const id of Object.keys(raw.help)) {
+      const entry = raw.help[id];
+      if (!entry || typeof entry !== 'object' || !known(id) || id === '__proto__') continue;
+      save.help[id] = { fails: count(entry.fails), shown: count(entry.shown) };
+    }
+  }
   const progress = readProgress(raw.progress);
   if (progress && known(progress.id)) save.progress = progress;
   if (raw.settings && typeof raw.settings === 'object') {
@@ -72,11 +91,19 @@ export function parseSave(text, ids) {
 }
 
 export function serialiseSave(save) {
-  return JSON.stringify({ version: SAVE_VERSION, solved: save.solved, progress: save.progress ?? null, settings: save.settings });
+  return JSON.stringify({
+    version: SAVE_VERSION,
+    solved: save.solved,
+    progress: save.progress ?? null,
+    skipped: save.skipped ?? {},
+    help: save.help ?? {},
+    settings: save.settings,
+  });
 }
 
 /**
- * Records a solved scene, keeping the best of every ribbon and the fewest steps.
+ * Records a solved scene, keeping the best of every ribbon and the fewest steps. A solved
+ * scene is no longer skipped and needs no more help.
  * @returns a new save object; the input is not mutated
  */
 export function recordSolve(save, id, ribbons, steps = null) {
@@ -88,7 +115,27 @@ export function recordSolve(save, id, ribbons, steps = null) {
     brisk: old.brisk || Boolean(ribbons?.brisk),
     steps: best,
   };
-  return { ...save, solved: { ...save.solved, [id]: entry } };
+  const { [id]: _skip, ...skipped } = save.skipped ?? {};
+  const { [id]: _help, ...help } = save.help ?? {};
+  return { ...save, solved: { ...save.solved, [id]: entry }, skipped, help };
+}
+
+/**
+ * Marks a scene as skipped: the next one opens, but this one stays unsolved. A scene that is
+ * already solved is left alone.
+ * @returns a new save object
+ */
+export function recordSkip(save, id) {
+  if (save.solved[id]) return save;
+  return { ...save, skipped: { ...(save.skipped ?? {}), [id]: true } };
+}
+
+/**
+ * Keeps how stuck the player is in a scene: failed curtains and nudges already shown.
+ * @returns a new save object
+ */
+export function setHelp(save, id, help) {
+  return { ...save, help: { ...(save.help ?? {}), [id]: { fails: count(help?.fails), shown: count(help?.shown) } } };
 }
 
 /**
@@ -100,22 +147,25 @@ export function setProgress(save, id, progress) {
 }
 
 /**
- * Counts solved scenes and ribbons for the scene-select header. A scene without a par has
- * one ribbon to win, the others two.
+ * Counts solved and skipped scenes and ribbons for the scene-select header and the finale.
+ * A scene without a par has one ribbon to win, the others two (the same rule as
+ * `ribbonKinds` in flow.js).
  */
 export function progressSummary(save, levels) {
   let solved = 0;
+  let skipped = 0;
   let ribbons = 0;
   let ribbonTotal = 0;
   for (const level of levels) {
     const hasBrisk = level.par !== null && level.par !== undefined;
     ribbonTotal += hasBrisk ? 2 : 1;
     const entry = save.solved[level.id];
+    if (!entry && save.skipped?.[level.id]) skipped += 1;
     if (!entry) continue;
     solved += 1;
     ribbons += (entry.clean || entry.improv ? 1 : 0) + (hasBrisk && entry.brisk ? 1 : 0);
   }
-  return { solved, total: levels.length, ribbons, ribbonTotal };
+  return { solved, skipped, total: levels.length, ribbons, ribbonTotal };
 }
 
 /**

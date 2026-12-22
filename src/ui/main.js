@@ -7,10 +7,10 @@ import { attachKeyboard } from './input.js';
 import { ICONS, rosette } from './icons.js';
 import { Attract } from './attract.js';
 import { ribbonKinds } from './flow.js';
-import { escapeHtml, groupByAct, nextSceneIndex, pickAttractScene, roman, unlockedFlags } from './model.js';
+import { escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, roman, unlockedFlags } from './model.js';
 import { PlayScreen } from './play.js';
-import { TitleRenderer, drawThumbnail } from './render.js';
-import { createStore, defaultSave, progressSummary, recordSolve, setProgress } from './storage.js';
+import { FinaleRenderer, TitleRenderer, drawThumbnail } from './render.js';
+import { createStore, defaultSave, progressSummary, recordSkip, recordSolve, setHelp, setProgress } from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -97,14 +97,28 @@ function boot({ defs, levels }) {
       persist();
     },
     getProgress: (index) => (save.progress?.id === ids[index] ? save.progress : null),
+    // How stuck the player is in each scene, so that a nudge once offered stays offered.
+    getHelp: (index) => save.help[ids[index]] ?? null,
+    onHelp: (index, help) => {
+      save = setHelp(save, ids[index], help);
+      persist();
+    },
+    onSkip: (index) => {
+      save = setProgress(recordSkip(save, ids[index]), ids[index], null);
+      persist();
+    },
     onExit: (where) => {
-      if (where === 'finale') show('credits', { finale: true });
+      if (where === 'finale') show('finale');
       else show('select');
     },
   });
 
   /* ---------------------------------------------------------- screens */
-  const screens = ['loading', 'title', 'select', 'play', 'credits'];
+  const screens = ['loading', 'title', 'select', 'play', 'finale', 'credits'];
+  const finaleRenderer = new FinaleRenderer($('finale-canvas'));
+  const cast = Math.max(...levels.map((level) => level.roles));
+  // The curtain call: when it began, what has been heard, and whether it has come to rest.
+  const finale = { startedAt: null, applauded: false, done: false, drawn: false };
   const titleRenderer = new TitleRenderer($('title-canvas'));
   const attractIndex = pickAttractScene(levels);
   const attract = attractIndex >= 0 ? new Attract($('attract-canvas'), levels[attractIndex]) : null;
@@ -119,28 +133,39 @@ function boot({ defs, levels }) {
     if (name === 'title') {
       attract?.restart();
       const done = ids.filter((id) => save.solved[id]).length;
-      $('btn-play').textContent = done === 0 ? 'Play' : done === ids.length ? 'Play again' : 'Continue';
+      const begun = done > 0 || Object.keys(save.skipped).length > 0;
+      $('btn-play').textContent = !begun ? 'Play' : done === ids.length ? 'Play again' : 'Continue';
       $('btn-play').focus({ preventScroll: true });
     } else if (name === 'select') {
       buildSelect();
       const target = document.querySelector('.scene-card.current') ?? document.querySelector('.scene-card:not([disabled])');
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'center' });
+    } else if (name === 'finale') {
+      Object.assign(finale, { startedAt: null, applauded: false, done: false, drawn: false });
+      const line = finaleLine(progressSummary(save, levels));
+      $('finale-ribbons').textContent = line;
+      $('finale-text').classList.remove('shown');
+      $('btn-finale').textContent = 'Skip';
+      $('btn-finale').focus({ preventScroll: true });
+      announce(`Curtain call. The whole company takes a bow. ${line}`);
     } else if (name === 'credits') {
       $('finale-line').hidden = !options.finale;
       $('credits-heading').textContent = options.finale ? 'Curtain call' : 'Credits';
       $('screen-credits').scrollTop = 0;
       document.querySelector('#screen-credits .icon-btn').focus({ preventScroll: true });
     } else if (name === 'play') {
+      // A button of the screen just left must not keep the focus, or it would swallow Enter.
+      if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
       play.loadScene(options.index, { fresh: Boolean(options.fresh) });
     }
   }
 
   function buildSelect() {
-    const open = unlockedFlags(ids, save.solved, save.settings.unlockAll);
-    const current = nextSceneIndex(ids, save.solved, save.settings.unlockAll);
+    const open = unlockedFlags(ids, save.solved, save.settings.unlockAll, save.skipped);
+    const current = nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped);
     const summary = progressSummary(save, levels);
-    $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved · ${summary.ribbons} of ${summary.ribbonTotal} ribbons`;
+    $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved${summary.skipped ? ` · ${summary.skipped} skipped` : ''} · ${summary.ribbons} of ${summary.ribbonTotal} ribbons`;
     const host = $('select-acts');
     host.innerHTML = '';
     const actNames = {
@@ -156,14 +181,15 @@ function boot({ defs, levels }) {
       grid.className = 'scene-grid';
       for (const { index, number, level } of group.scenes) {
         const entry = save.solved[level.id];
+        const skipped = !entry && Boolean(save.skipped[level.id]);
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `scene-card${entry ? ' solved' : ''}${index === current && !entry ? ' current' : ''}`;
+        card.className = `scene-card${entry ? ' solved' : ''}${skipped ? ' skipped' : ''}${index === current && !entry ? ' current' : ''}`;
         card.dataset.index = String(index);
         if (!open[index]) {
           card.disabled = true;
           card.classList.add('locked');
-          card.setAttribute('aria-label', `Scene ${number}, locked. Solve the scene before it to open this one.`);
+          card.setAttribute('aria-label', `Scene ${number}, locked. Solve or skip the scene before it to open this one.`);
           card.innerHTML = `<span class="thumb thumb-locked">${ICONS.lock}</span><span class="card-no">Scene ${number}</span><span class="card-title">Locked</span>`;
         } else {
           const tapes = level.given.length;
@@ -175,10 +201,10 @@ function boot({ defs, levels }) {
           const firstName = level.improv ? 'Improv' : 'Clean';
           const status = entry
             ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}${hasBrisk ? `, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}` : ''}.`
-            : 'Not solved yet.';
+            : skipped ? 'Skipped, not solved yet.' : 'Not solved yet.';
           card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${tapes ? `${tapes} of ${level.roles} roles on tape. ` : ''}${status}`);
           card.innerHTML = `<canvas class="thumb" aria-hidden="true"></canvas>
-            <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}</span>
+            <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}${skipped ? '<span class="skipped-tag" aria-hidden="true">Skipped</span>' : ''}</span>
             <span class="card-title">${escapeHtml(level.title)}</span>
             <span class="card-meta">${level.roles} role${level.roles === 1 ? '' : 's'}${tapes ? ` · <span class="tape-inline">${ICONS.tape}${tapes} on tape</span>` : ` · ${level.beats} beats`}</span>
             <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${hasBrisk ? rosette('brisk', briskEarned) : ''}</span>`;
@@ -200,7 +226,7 @@ function boot({ defs, levels }) {
 
   $('btn-play').addEventListener('click', () => {
     audio.play('ui');
-    show('play', { index: nextSceneIndex(ids, save.solved, save.settings.unlockAll) });
+    show('play', { index: nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped) });
   });
   $('btn-scenes').addEventListener('click', () => {
     audio.play('ui');
@@ -217,6 +243,13 @@ function boot({ defs, levels }) {
       show('title');
     });
   }
+
+  // The curtain call is skippable at any moment: its one button, Enter or Escape.
+  const endFinale = () => {
+    audio.play('ui');
+    show('credits', { finale: true });
+  };
+  $('btn-finale').addEventListener('click', endFinale);
 
   /* ---------------------------------------------------------- dialogs */
   const settingsDialog = $('dlg-settings');
@@ -299,7 +332,9 @@ function boot({ defs, levels }) {
   });
 
   /* ------------------------------------------------------------ input */
-  const unlockAudio = () => audio.unlock();
+  // Audio may only start on a gesture the browser counts as one (audio.js checks): Escape,
+  // for instance, is a key press but not an activation, and must not wake the context.
+  const unlockAudio = (event) => audio.unlock(event);
   window.addEventListener('pointerdown', unlockAudio, { capture: true });
   window.addEventListener('keydown', unlockAudio, { capture: true });
 
@@ -313,6 +348,8 @@ function boot({ defs, levels }) {
       if (screen === 'play') {
         if (command === 'menu') openMenu();
         else play.command(command, source);
+      } else if (screen === 'finale') {
+        if (command === 'menu' || command === 'continue') endFinale();
       } else if (command === 'menu' && (screen === 'select' || screen === 'credits')) {
         show('title');
       } else if (command === 'continue' && screen === 'title') {
@@ -333,6 +370,25 @@ function boot({ defs, levels }) {
         titleRenderer.draw(now, still);
       }
       attract?.frame(now, still);
+    } else if (screen === 'finale') {
+      const still = reduced();
+      if (finale.startedAt === null) finale.startedAt = now;
+      const moment = finaleMoment(now - finale.startedAt, cast, still);
+      const resized = finaleRenderer.resize();
+      if (resized || !finale.done || !finale.drawn || (!still && moment.applause > 0)) {
+        finaleRenderer.draw(moment, now, still);
+        finale.drawn = true;
+      }
+      if (moment.line) $('finale-text').classList.add('shown');
+      if ((moment.applause > 0 || still) && !finale.applauded) {
+        finale.applauded = true;
+        audio.play('applause');
+        audio.play('fanfare');
+      }
+      if (moment.done && !finale.done) {
+        finale.done = true;
+        $('btn-finale').textContent = 'Credits';
+      }
     }
     requestAnimationFrame(frame);
   }
@@ -358,6 +414,8 @@ function boot({ defs, levels }) {
       },
       solveWith: (scripts) => play.solveWith(scripts),
       attract: () => (attract ? { sceneId: attract.level.id, beat: attract.beat, still: attract.still } : null),
+      finale: () => ({ done: finale.done, length: finaleLength(cast, reduced()) }),
+      save: () => save,
       progress: () => save.progress,
       skip: () => play.skip(),
       state: () => ({ screen, solved: Object.keys(save.solved), ...play.summary() }),

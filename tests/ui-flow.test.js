@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLevel } from '../src/core/level.js';
 import {
-  PlayFlow, cardHoldMs, listLetters, playerPar, ribbonKinds, soloTapeRun, tapePaths, tapeSteps,
+  KEY_GUARD_MS, PlayFlow, cardHoldMs, listLetters, playerPar, ribbonKinds, soloTapeRun, tapePaths, tapeRoutes, tapeSteps,
 } from '../src/ui/flow.js';
 
 /** A clock whose timers fire only when the test advances it. */
@@ -58,6 +58,7 @@ function fakeHost() {
   host.celebrate = (on) => { host.party = on; };
   host.solved = (ribbons, steps) => { host.solvedWith = { ribbons, steps }; };
   host.progress = () => { host.saves += 1; };
+  host.help = (state) => { host.helped = state; };
   host.exit = (where) => host.exits.push(where);
   return host;
 }
@@ -70,6 +71,12 @@ const TAPE = parseLevel({
   id: 'tape', act: 3, title: 'Tape', direction: 'Get in its way.', beats: 4, par: 4, improv: true,
   given: ['RRRW'], map: ['######', '#1.x.#', '###.2#', '######'],
 });
+
+/** Advances the clock a millisecond at a time until a card of this kind comes up. */
+function untilCard(clock, host, kind) {
+  for (let i = 0; i < 20000 && host.cardKind !== kind; i += 1) clock.advance(1);
+  assert.equal(host.cardKind, kind);
+}
 
 function setup(level, options = {}) {
   const clock = fakeClock();
@@ -116,6 +123,7 @@ describe('helpers', () => {
     assert.equal(playerPar(TAPE), 1);
     assert.equal(playerPar(TRIO), null);
     assert.deepEqual(ribbonKinds(TAPE), ['improv', 'brisk']);
+    assert.deepEqual(ribbonKinds({ ...TAPE, par: null }), ['improv'], 'F13: a tape scene without a par offers one ribbon');
     assert.deepEqual(ribbonKinds(SOLO), ['clean', 'brisk']);
     assert.deepEqual(ribbonKinds(TRIO), ['clean']);
   });
@@ -365,6 +373,76 @@ describe('between takes', () => {
     }
   });
 
+  test('a deliberate step on a card that has been up a moment lifts it and is played', () => {
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    untilCard(clock, host, 'take');
+    assert.equal(flow.summary().acceptsMoves, false);
+    clock.advance(KEY_GUARD_MS);
+    assert.equal(flow.phase, 'interlude');
+    assert.equal(flow.summary().acceptsMoves, true);
+    flow.command('R');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.liveRole, 1);
+    assert.equal(flow.session.live, 'R');
+    flow.command('R');
+    assert.equal(flow.session.live, 'RR', 'no guard follows a step: the next one is played too');
+  });
+
+  test('keys typed past the last beat are dropped, not played as the next role', () => {
+    // The reported case: role A's take is five beats long and seven keys are typed.
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'L', 'L']);
+    assert.equal(flow.phase, 'interlude');
+    assert.equal(flow.summary().acceptsMoves, false);
+    assert.equal(flow.session.liveRole, 0, 'the card has not even come up yet');
+    untilCard(clock, host, 'take');
+    assert.equal(flow.session.liveRole, 1);
+    // Still typing as the card appears: dropped for a moment longer.
+    flow.command('L');
+    clock.advance(KEY_GUARD_MS - 1);
+    flow.command('L');
+    assert.equal(flow.phase, 'interlude');
+    assert.equal(flow.session.live, '', 'nothing leaked into role B');
+    clock.advance(1);
+    flow.command('L');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.live, 'L', 'a key on a card that has been read is deliberate');
+  });
+
+  test('the guard also covers a take that ends on Hold, and is measured in un-paused time', () => {
+    const { flow, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRR', 'hold', 'R']);
+    assert.equal(flow.session.liveRole, 0);
+    clock.advance(1200);
+    assert.equal(flow.session.liveRole, 1);
+    flow.pause();
+    flow.command('R');
+    flow.resume();
+    assert.equal(flow.session.live, '');
+    assert.equal(flow.phase, 'interlude');
+  });
+
+  test('a tap on a card that has been read skips it without spending a beat', () => {
+    const { flow, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    clock.advance(900 + KEY_GUARD_MS);
+    flow.command('tap', 'mouse');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.beat, 0);
+  });
+
+  test('Enter skips the interlude as soon as the card is up', () => {
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'continue']);
+    assert.equal(flow.phase, 'interlude');
+    untilCard(clock, host, 'take');
+    flow.command('continue');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.liveRole, 1);
+    assert.equal(flow.session.beat, 0);
+  });
+
   test('retake during the card of a new take just lifts the card', () => {
     const { flow, clock } = setup(DOOR);
     play(flow, ['continue', ...'RRRRW']);
@@ -415,9 +493,12 @@ describe('F08: previous role with nothing to go back to', () => {
     assert.equal(flow.session.status, 'curtain');
     flow.cardAction('prev');
     assert.equal(host.cardKind, 'stuck');
+    assert.equal(host.cardInfo.canPrev, false);
+    // Enter is never destructive here: it steps one beat back and keeps the take.
     flow.command('continue');
     assert.equal(flow.phase, 'play');
-    assert.equal(flow.session.beat, 0);
+    assert.equal(flow.session.beat, SOLO.beats - 1);
+    assert.equal(flow.session.live, 'WWW');
   });
 
   test('P just after the last beat of role A lets the interlude carry on', () => {
@@ -467,11 +548,12 @@ describe('F09: stage clicks and taps', () => {
   });
 
   test('a mouse click never spends a beat; it only skips the opening', () => {
-    const { flow } = setup(SOLO);
+    const { flow, clock } = setup(SOLO);
     play(flow, ['continue']);
     flow.command('tap', 'mouse');
     assert.equal(flow.session.beat, 0);
     play(flow, ['R', 'R', 'hold']);
+    clock.advance(1500);
     flow.command('tap', 'mouse');
     assert.equal(flow.phase, 'result');
   });
@@ -503,7 +585,7 @@ describe('F10: retake and previous role can be undone', () => {
     play(flow, ['continue', ...'RRRRW', 'next', 'R', 'W', 'prev']);
     assert.equal(flow.session.liveRole, 0);
     assert.equal(flow.session.beat, 0);
-    assert.match(host.toasts.at(-1), /Back to Role A/);
+    assert.match(host.toasts.at(-1), /Role A's take cleared · Z brings it back/, 'the toast says what P threw away');
     flow.command('undo');
     assert.equal(flow.session.liveRole, 1);
     assert.equal(flow.session.live, 'RW');
@@ -544,7 +626,7 @@ describe('opening night and the result', () => {
     clock.advance(600);
     assert.equal(host.cardKind, 'opening');
     assert.equal(flow.mode, 'opening');
-    assert.deepEqual(flow.view(), { mode: 'opening', liveRole: -1, taped: 0 });
+    assert.deepEqual(flow.view(), { mode: 'opening', liveRole: -1, taped: 0, paths: [] });
     clock.advance(900);
     assert.equal(flow.phase, 'opening');
     assert.ok(flow.playhead >= 1);
@@ -555,7 +637,7 @@ describe('opening night and the result', () => {
     assert.equal(host.cardKind, 'result');
     assert.equal(host.party, true);
     assert.deepEqual(host.cardInfo.ribbons.map((r) => [r.kind, r.earned]), [['clean', true], ['brisk', true]]);
-    assert.equal(host.cardInfo.summary, '5 steps (par 5) · no flubs');
+    assert.equal(host.cardInfo.summary, '5 moves (par 5) · no flubs');
     assert.match(host.announced.at(-1), /Ribbons: Clean and Brisk/);
     clock.advance(2000);
     assert.equal(host.sounds.filter((name) => name === 'ribbon').length, 2);
@@ -603,14 +685,14 @@ describe('opening night and the result', () => {
     const { flow, host } = setup(SOLO);
     play(flow, ['continue', 'L', 'R', 'R', 'W', 'continue']);
     assert.deepEqual(host.cardInfo.ribbons.map((r) => r.earned), [true, false]);
-    assert.match(host.cardInfo.ribbons[1].note, /Use 2 steps or fewer/);
+    assert.match(host.cardInfo.ribbons[1].note, /Use 2 moves or fewer\. Waits are free; a bump counts\./);
     assert.match(host.announced.at(-1), /Ribbon: Clean\./);
 
     const trio = setup(TRIO);
     play(trio.flow, ['continue', ...'RRWW', 'next', ...'RRWW', 'next', ...'RRWW', 'continue']);
     assert.equal(trio.flow.phase, 'result');
     assert.deepEqual(trio.host.cardInfo.ribbons.map((r) => r.kind), ['clean']);
-    assert.equal(trio.host.cardInfo.summary, '6 steps · no flubs');
+    assert.equal(trio.host.cardInfo.summary, '6 moves · no flubs');
     assert.equal(trio.flow.hud().par, null);
   });
 
@@ -644,7 +726,9 @@ describe('tapes', () => {
     assert.equal(flow.hud().canPrev, false);
     flow.command('continue');
     assert.equal(flow.hud().canTapes, true);
-    assert.deepEqual(flow.view(), { mode: 'play', liveRole: 1, taped: 1 });
+    const view = flow.view();
+    assert.deepEqual({ mode: view.mode, liveRole: view.liveRole, taped: view.taped }, { mode: 'play', liveRole: 1, taped: 1 });
+    assert.equal(view.paths.length, 1);
   });
 
   test('F12: the HUD counts only the player\'s steps, against the player\'s par', () => {
@@ -667,7 +751,8 @@ describe('tapes', () => {
     assert.equal(flow.phase, 'preview');
     assert.equal(flow.mode, 'preview');
     assert.equal(host.shown.actors.length, 1, 'only the tape is on stage');
-    assert.deepEqual(flow.view(), { mode: 'preview', liveRole: -1, taped: 1 });
+    assert.equal(flow.view().mode, 'preview');
+    assert.deepEqual(flow.view().paths.map((path) => path.solo), [null], 'the preview draws the undisturbed route');
     assert.match(host.toasts.at(-1), /Watching the tape alone/);
     clock.advance(1000);
     assert.ok(flow.playhead >= 1);
@@ -842,6 +927,7 @@ describe('test hook and read-outs', () => {
     assert.equal(flow.phase, 'play');
     assert.deepEqual(flow.summary(), {
       phase: 'play', mode: 'play', liveRole: 0, given: 0, beat: 2, status: 'playing', ribbons: null, flubs: 0, steps: 2, paused: false,
+      fails: 0, nudgesShown: 0, acceptsMoves: true,
     });
     const tape = setup(TAPE);
     tape.flow.solveWith(['RRRW', 'WW']);
@@ -882,5 +968,191 @@ describe('test hook and read-outs', () => {
     play(done.flow, ['continue', 'R', 'R', 'hold', 'continue']);
     done.clock.advance(5000);
     assert.equal(done.flow.run, null);
+  });
+});
+
+describe('stuck: the docked card, nudges and skipping (PRD 4.7)', () => {
+  const NUDGES = ['Walk towards the mark.', 'Two steps right, then hold.'];
+  /** Lets the curtain fall on a take that does not work, `times` times over. */
+  function fail(flow, clock, times = 1) {
+    for (let i = 0; i < times; i += 1) {
+      if (flow.phase !== 'play') flow.command('retake');
+      play(flow, ['R', 'hold']);
+      clock.advance(5000);
+      assert.equal(flow.phase, 'stuck');
+    }
+  }
+
+  test('the card says why, offers Undo first and Enter never wipes the take', () => {
+    const { flow, host, clock } = setup(SOLO, { nudges: NUDGES });
+    flow.command('continue');
+    fail(flow, clock);
+    assert.equal(host.cardKind, 'stuck');
+    assert.match(host.cardInfo.why, /One mark is still empty/);
+    assert.match(host.cardInfo.advice, /Z steps back a beat; R runs the take again/);
+    assert.match(host.announced.at(-1), /isn't working yet\. One mark is still empty at the curtain\. Z steps back/);
+    assert.equal(host.cardInfo.nudgeButton, '');
+    assert.equal(host.cardInfo.canSkip, false);
+    flow.command('continue');
+    assert.equal(flow.session.live, 'RWW', 'Enter stepped one beat back');
+    assert.equal(flow.phase, 'play');
+  });
+
+  test('failed curtains are counted when a take ends, not when a position is restored', () => {
+    const { flow, host, clock } = setup(SOLO, { nudges: NUDGES });
+    flow.command('continue');
+    fail(flow, clock);
+    assert.equal(flow.summary().fails, 1);
+    assert.deepEqual(host.helped, { fails: 1, shown: 0 });
+    // Retake, then undo: the old curtain comes back and is not a new failure.
+    flow.command('retake');
+    flow.command('undo');
+    clock.advance(5000);
+    assert.equal(flow.phase, 'stuck');
+    assert.equal(flow.summary().fails, 1);
+    // One beat back and a different last beat is a new curtain.
+    play(flow, ['undo', 'L']);
+    clock.advance(5000);
+    assert.equal(flow.summary().fails, 2);
+    // A curtain that falls between takes is not a failure, and neither is a solve.
+    const duet = setup(DOOR, { nudges: NUDGES });
+    play(duet.flow, ['continue', ...'RRRRW']);
+    duet.clock.advance(5000);
+    play(duet.flow, [...'RWWWW']);
+    assert.equal(duet.flow.summary().status, 'solved');
+    assert.equal(duet.flow.summary().fails, 0);
+    assert.equal(duet.host.helped, undefined);
+  });
+
+  test('a nudge is offered after the second failed curtain, and a stronger one after it', () => {
+    const { flow, host, clock } = setup(SOLO, { nudges: NUDGES });
+    flow.command('continue');
+    flow.command('nudge');
+    assert.match(host.toasts.at(-1), /A nudge is offered after 2 curtains that don't work/);
+    assert.deepEqual(flow.hud().help.nudges, []);
+    fail(flow, clock);
+    flow.cardAction('nudge');
+    assert.equal(flow.summary().nudgesShown, 0, 'not yet, on the card either');
+    fail(flow, clock);
+    assert.equal(host.cardInfo.nudgeButton, 'Need a nudge?');
+    assert.match(host.cardInfo.advice, /ask for a nudge \(N\)/);
+    assert.deepEqual(flow.hud().help, { nudge: true, more: true, skip: false, fails: 2, nudges: [] });
+    flow.cardAction('nudge');
+    assert.equal(host.cardKind, 'stuck', 'the card is shown again with the nudge on it');
+    assert.deepEqual(host.cardInfo.nudges, [NUDGES[0]]);
+    assert.equal(host.cardInfo.nudgeButton, 'Another nudge');
+    assert.match(host.announced.at(-1), /Nudge: Walk towards the mark\./);
+    assert.deepEqual(host.helped, { fails: 2, shown: 1 });
+    // The key works while playing too, and the nudge stays in the HUD.
+    flow.command('undo');
+    assert.deepEqual(flow.hud().help.nudges, [NUDGES[0]]);
+    flow.command('nudge');
+    assert.equal(flow.phase, 'play');
+    assert.deepEqual(flow.hud().help.nudges, NUDGES);
+    assert.equal(flow.hud().help.more, false);
+    // Asking again repeats the last one; there is no third.
+    flow.command('nudge');
+    assert.equal(flow.summary().nudgesShown, 2);
+    assert.match(host.announced.at(-1), /Nudge: Two steps right/);
+    assert.equal(flow.session.live, 'RWW', 'asking for a nudge never touches the take');
+  });
+
+  test('Skip scene is offered after the fourth failed curtain, and only then does it leave', () => {
+    const { flow, host, clock } = setup(SOLO, { nudges: NUDGES });
+    flow.command('continue');
+    fail(flow, clock, 3);
+    assert.equal(host.cardInfo.canSkip, false);
+    flow.cardAction('skip');
+    assert.deepEqual(host.exits, []);
+    fail(flow, clock);
+    assert.equal(host.cardInfo.canSkip, true);
+    assert.equal(host.cardInfo.skipButton, 'Skip scene');
+    flow.cardAction('skip');
+    assert.deepEqual(host.exits, ['skip']);
+  });
+
+  test('a scene without nudges still offers the skip; help from an earlier visit is kept', () => {
+    const bare = setup(SOLO);
+    bare.flow.command('continue');
+    bare.flow.command('nudge');
+    assert.equal(bare.host.toasts.length, 0, 'nothing to promise');
+    fail(bare.flow, bare.clock, 4);
+    assert.equal(bare.host.cardInfo.nudgeButton, '');
+    assert.equal(bare.host.cardInfo.canSkip, true);
+
+    const back = setup(SOLO, { nudges: NUDGES, help: { fails: 3, shown: 5 } });
+    assert.deepEqual(back.flow.hud().help.nudges, NUDGES, 'shown is capped at what the scene has');
+    back.flow.command('continue');
+    fail(back.flow, back.clock);
+    assert.equal(back.host.cardInfo.canSkip, true);
+    assert.equal(back.host.cardInfo.last, false);
+  });
+
+  test('the card names the role that Prev role would clear', () => {
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'next', 'hold']);
+    clock.advance(5000);
+    assert.equal(host.cardKind, 'stuck');
+    assert.equal(host.cardInfo.canPrev, true);
+    assert.equal(host.cardInfo.prevLetter, 'A');
+    assert.equal(flow.hud().prevLetter, 'A');
+    assert.equal(setup(SOLO).flow.hud().prevLetter, '');
+  });
+});
+
+describe('touch wording', () => {
+  test('cards and toasts name buttons, not keys, on a touch screen', () => {
+    const touch = { isTouch: () => true };
+    const { flow, host, clock } = setup(SOLO, { ...touch, nudges: ['Go right.'] });
+    play(flow, ['continue', 'R', 'retake']);
+    assert.equal(host.toasts.at(-1), 'Take cleared · Undo brings it back');
+    play(flow, ['hold']);
+    clock.advance(5000);
+    assert.match(host.cardInfo.advice, /Undo steps back a beat; Retake runs the take again/);
+    play(flow, ['retake', 'hold']);
+    clock.advance(5000);
+    assert.doesNotMatch(host.cardInfo.advice, /\(N\)/);
+    const duet = setup(DOOR, touch);
+    play(duet.flow, ['continue', ...'RRRRW', 'next', 'prev']);
+    assert.equal(duet.host.toasts.at(-1), "Role A's take cleared · Undo brings it back");
+    const tape = setup(TAPE, touch);
+    assert.doesNotMatch(tape.host.cardInfo.notes[1], /\(T\)/);
+    assert.match(tape.host.cardInfo.notes[1], /Watch tapes plays it alone/);
+  });
+});
+
+describe('tape routes on the floor', () => {
+  test('an undisturbed tape keeps its route and has no faint twin', () => {
+    assert.deepEqual(tapeRoutes(SOLO), []);
+    // Standing at the entrance, the live role is out of the tape's way.
+    const [route] = tapeRoutes(TAPE);
+    assert.deepEqual(route.stops, tapePaths(TAPE)[0].stops);
+    assert.deepEqual(route.flubs, []);
+    assert.equal(route.solo, null);
+  });
+
+  test('a blocked tape is redrawn from what it really does, with the old route kept', () => {
+    // The player steps up into the tape's corridor and stays: the tape loses its last step.
+    const [route] = tapeRoutes(TAPE, TAPE.given, 'U');
+    assert.deepEqual(route.stops.at(-1), { x: 3, y: 1, beat: 2 });
+    assert.deepEqual(route.flubs, [{ x: 3, y: 1, beat: 3 }]);
+    assert.deepEqual(route.solo, tapePaths(TAPE)[0].stops);
+    // The same holds for a finished run, when every role is recorded.
+    const [done] = tapeRoutes(TAPE, ['RRRW', 'UWWW'], '');
+    assert.deepEqual(done.stops, route.stops);
+  });
+
+  test('the flow hands the renderer the current routes and follows undo', () => {
+    const { flow } = setup(TAPE);
+    flow.command('continue');
+    const before = flow.view().paths;
+    assert.equal(before[0].solo, null);
+    assert.equal(flow.view().paths, before, 'unchanged takes reuse the same routes');
+    flow.command('U');
+    assert.notEqual(flow.view().paths[0].solo, null);
+    assert.equal(flow.view().paths[0].flubs.length, 1);
+    flow.command('undo');
+    assert.equal(flow.view().paths[0].solo, null);
+    assert.deepEqual(setup(SOLO).flow.view().paths, []);
   });
 });

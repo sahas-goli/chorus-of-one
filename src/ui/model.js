@@ -15,6 +15,7 @@ const KEY_COMMANDS = Object.freeze({
   h: 'hold',
   t: 'tapes',
   g: 'paths',
+  n: 'nudge',
   enter: 'continue',
   escape: 'menu', esc: 'menu',
   m: 'mute',
@@ -23,7 +24,7 @@ const KEY_COMMANDS = Object.freeze({
 /** Letter keys by physical position, so WASD and Z sit in the same place on any layout. */
 const CODE_COMMANDS = Object.freeze({
   KeyW: 'U', KeyA: 'L', KeyS: 'D', KeyD: 'R',
-  KeyZ: 'undo', KeyR: 'retake', KeyP: 'prev', KeyH: 'hold', KeyT: 'tapes', KeyG: 'paths', KeyM: 'mute',
+  KeyZ: 'undo', KeyR: 'retake', KeyP: 'prev', KeyH: 'hold', KeyT: 'tapes', KeyG: 'paths', KeyN: 'nudge', KeyM: 'mute',
 });
 
 export const MOVES = Object.freeze(['U', 'D', 'L', 'R', 'W']);
@@ -115,24 +116,48 @@ export function beatTrackModel({ roles, beats, liveRole, recorded, live = '', ev
 }
 
 /**
- * Which scenes are open: the first one, any solved one, and the one after a solved one.
+ * Which scenes are open: the first one, any solved or skipped one, and the one after a
+ * solved or skipped one.
  * @param {string[]} ids scene ids in play order
  * @param {Record<string, unknown>} solved map of solved scene ids
  * @param {boolean} [unlockAll]
+ * @param {Record<string, unknown>} [skipped] scenes the player skipped without solving
  * @returns {boolean[]}
  */
-export function unlockedFlags(ids, solved, unlockAll = false) {
-  return ids.map((id, index) => unlockAll || index === 0 || Boolean(solved[id]) || Boolean(solved[ids[index - 1]]));
+export function unlockedFlags(ids, solved, unlockAll = false, skipped = {}) {
+  const passed = (id) => Boolean(solved[id]) || Boolean(skipped[id]);
+  return ids.map((id, index) => unlockAll || index === 0 || passed(id) || passed(ids[index - 1]));
 }
 
 /**
- * The scene "Play" should open: the first open scene that is not solved yet, or the
- * first scene when everything is solved.
+ * The scene "Play" should open: the first open scene that is neither solved nor skipped;
+ * failing that the first skipped scene (it is still waiting to be solved); and the first
+ * scene when everything is solved.
  */
-export function nextSceneIndex(ids, solved, unlockAll = false) {
-  const open = unlockedFlags(ids, solved, unlockAll);
-  const index = ids.findIndex((id, i) => open[i] && !solved[id]);
-  return index < 0 ? 0 : index;
+export function nextSceneIndex(ids, solved, unlockAll = false, skipped = {}) {
+  const open = unlockedFlags(ids, solved, unlockAll, skipped);
+  const fresh = ids.findIndex((id, i) => open[i] && !solved[id] && !skipped[id]);
+  if (fresh >= 0) return fresh;
+  const owed = ids.findIndex((id, i) => open[i] && !solved[id]);
+  return owed < 0 ? 0 : owed;
+}
+
+/** Failed curtains in one scene before a nudge is offered, and before the scene may be skipped. */
+export const NUDGE_AFTER = 2;
+export const SKIP_AFTER = 4;
+
+/**
+ * What a stuck player is offered (PRD 4.7), from the number of curtains that have fallen on
+ * a scene that was not working.
+ * @param {number} fails failed curtains in this scene so far
+ * @param {number} nudges how many nudges the scene has
+ * @param {number} shown how many of them the player has already asked for
+ * @returns {{nudge: boolean, more: boolean, skip: boolean}} nudge: a nudge may be asked
+ *   for; more: asking again shows one that has not been seen; skip: the scene may be skipped
+ */
+export function helpOffer(fails, nudges, shown = 0) {
+  const nudge = nudges > 0 && fails >= NUDGE_AFTER;
+  return { nudge, more: nudge && shown < nudges, skip: fails >= SKIP_AFTER };
 }
 
 const NUMERALS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
@@ -170,8 +195,12 @@ export function sceneLabel(levels, index) {
   return '';
 }
 
-/** The hint line for a scene: its optional `hint`, falling back to the stage direction. */
-export function hintFor(def) {
+/**
+ * The hint line for a scene: its optional `hint`, falling back to the stage direction. A
+ * hint that names keys has a `hintTouch` twin, used when the player is on a touch screen.
+ */
+export function hintFor(def, touch = false) {
+  if (touch && typeof def.hintTouch === 'string' && def.hintTouch) return def.hintTouch;
   if (typeof def.hint === 'string' && def.hint) return def.hint;
   return typeof def.direction === 'string' ? def.direction : '';
 }
@@ -190,10 +219,80 @@ export function pickAttractScene(levels) {
   return best;
 }
 
-/** One-line summary of a finished run for the result card. */
+/**
+ * One-line summary of a finished run for the result card. `steps` counts every move that
+ * was tried, bumps included, which is what par counts too; so the word shown is "moves".
+ */
 export function runSummary({ steps, par, flubs }) {
-  const stepText = `${steps} step${steps === 1 ? '' : 's'}`;
+  const stepText = `${steps} move${steps === 1 ? '' : 's'}`;
   const parText = par === null || par === undefined ? '' : ` (par ${par})`;
   const flubText = flubs === 0 ? 'no flubs' : `${flubs} flub${flubs === 1 ? '' : 's'}`;
   return `${stepText}${parText} · ${flubText}`;
+}
+
+/** The scenes' nudges, mildest first (PRD 4.7). */
+export function nudgesOf(def) {
+  return [def.nudge, def.nudge2].filter((text) => typeof text === 'string' && text);
+}
+
+/* ------------------------------------------------------------ curtain call */
+
+const FINALE = Object.freeze({ open: 800, walkAt: 500, walk: 1500, stagger: 260, bowAt: 3100, bow: 900, bows: 2, lineAt: 3300 });
+
+/** How long the curtain-call finale runs before it rests on its last picture. */
+export function finaleLength(roles = 4, reduced = false) {
+  if (reduced) return 0;
+  return Math.max(FINALE.bowAt + FINALE.bows * FINALE.bow, FINALE.walkAt + (roles - 1) * FINALE.stagger + FINALE.walk) + 400;
+}
+
+/**
+ * The curtain-call finale at `elapsed` ms: every role walks on from the wings to a bow line
+ * and the company bows twice. With reduced motion there is one still picture: the cast in
+ * line, upright, with the curtain open.
+ * @param {number} elapsed ms since the finale began
+ * @param {number} [roles] cast size
+ * @param {boolean} [reduced] reduced motion
+ * @returns {{curtain: number, applause: number, party: number, line: boolean, done: boolean,
+ *   actors: {role: number, x: number, walking: number, bow: number, facing: string}[]}}
+ *   curtain 0..1 open; applause 0..1; party: ms since the first bow began (negative
+ *   before it); line: the closing words are up; actors[].x is 0..1
+ *   across the stage opening (outside that range is in the wings), walking is 0..1 through
+ *   the walk or -1, bow is 0 (upright) to 1 (deepest)
+ */
+export function finaleMoment(elapsed, roles = 4, reduced = false) {
+  const t = Math.max(0, elapsed);
+  const slot = (role) => (role + 1) / (roles + 1);
+  const total = finaleLength(roles, reduced);
+  if (reduced) {
+    return {
+      curtain: 1, applause: 0, party: -1, line: true, done: true,
+      actors: Array.from({ length: roles }, (_, role) => ({ role, x: slot(role), walking: -1, bow: 0, facing: 'D' })),
+    };
+  }
+  const ease = (p) => 1 - (1 - p) ** 3;
+  const unit = (v) => Math.min(1, Math.max(0, v));
+  const actors = Array.from({ length: roles }, (_, role) => {
+    // The two halves of the cast enter from opposite wings, the middle of the line first.
+    const fromLeft = role < roles / 2;
+    const order = fromLeft ? Math.ceil(roles / 2) - 1 - role : role - Math.ceil(roles / 2);
+    const p = unit((t - FINALE.walkAt - order * FINALE.stagger) / FINALE.walk);
+    const start = fromLeft ? -0.12 : 1.12;
+    const x = start + (slot(role) - start) * ease(p);
+    const bowT = (t - FINALE.bowAt) / FINALE.bow;
+    const bow = bowT >= 0 && bowT < FINALE.bows ? Math.sin((bowT % 1) * Math.PI) ** 2 : 0;
+    return { role, x, walking: p > 0 && p < 1 ? p : -1, bow, facing: p < 1 ? (fromLeft ? 'R' : 'L') : 'D' };
+  });
+  const applause = t < FINALE.bowAt - 300 ? 0 : unit(1 - (t - FINALE.bowAt - 2600) / 2400);
+  return { curtain: unit(t / FINALE.open), applause, party: t - FINALE.bowAt, line: t >= FINALE.lineAt, done: t >= total, actors };
+}
+
+/** The closing line of the finale: ribbons earned out of those on offer, and what is owed. */
+export function finaleLine({ ribbons, ribbonTotal, solved, total }) {
+  const count = `${ribbons} of ${ribbonTotal} ribbons`;
+  if (solved < total) {
+    const owed = total - solved;
+    return `You took your bow with ${count}. ${owed === 1 ? 'One scene is' : `${owed} scenes are`} still waiting to be solved.`;
+  }
+  if (ribbons >= ribbonTotal) return `Every part played and all ${ribbonTotal} ribbons won. A full house, on its feet.`;
+  return `Every part played, and ${count} won. The rest are still on offer.`;
 }

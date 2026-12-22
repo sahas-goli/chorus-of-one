@@ -65,8 +65,11 @@
 
       <div id="hints" class="hints">
         <p id="hint-line" class="hint-line"></p>
+        <p id="nudge-line" class="nudge-line" hidden></p>
         <p id="control-hint" class="control-hint"></p>
+        <button id="btn-nudge" class="nudge-btn" type="button" data-cmd="nudge" title="Show a nudge for this scene (N)" hidden><span class="nudge-label">Need a nudge?</span><kbd>N</kbd></button>
       </div>
+      <div id="dock" class="dock" hidden></div>
 
       <div class="track-panel">
         <div class="track-head">
@@ -91,6 +94,16 @@
       </div>
     </section>
 
+    <section id="screen-finale" class="screen screen-finale" hidden aria-labelledby="finale-heading">
+      <canvas id="finale-canvas" class="finale-canvas" role="img" aria-label="The whole cast walks on and takes a bow."></canvas>
+      <div id="finale-text" class="finale-text">
+        <p class="eyebrow">The end of the third act</p>
+        <h2 id="finale-heading" class="finale-heading">Curtain Call</h2>
+        <p id="finale-ribbons" class="finale-ribbons"></p>
+      </div>
+      <button id="btn-finale" class="btn btn-primary finale-btn" type="button">Skip</button>
+    </section>
+
     <section id="screen-credits" class="screen screen-credits" hidden aria-labelledby="credits-heading">
       <header class="page-head">
         <button class="icon-btn" type="button" data-nav="title" aria-label="Back to title"></button>
@@ -104,7 +117,7 @@
         <h3>Chorus of One</h3>
         <p>A puzzle game about sharing the stage with yourself, made for the PWR Global Build Challenge, Season 1.</p>
         <dl class="credit-list">
-          <div><dt>Code</dt><dd>All of the code (rules, interface, scenes, tools and tests) was written by AI coding agents. A person directed the work and managed the repository. Testing was done by automated tests and by independent AI review agents in a headless browser.</dd></div>
+          <div><dt>Code</dt><dd>All of the code (rules, interface, scenes, tools and tests) was written by AI coding agents. The entrant directs the project and owns the entry and its repository. Testing was done by automated tests and by independent AI review agents in a headless browser.</dd></div>
           <div><dt>Pictures</dt><dd>No third-party assets. Every picture is drawn by the game's own code on a canvas, or with CSS and inline SVG written for it.</dd></div>
           <div><dt>Sound</dt><dd>Synthesized in your browser as you play. There are no audio files. No person has listened to it yet.</dd></div>
           <div><dt>Type</dt><dd>Your device's own fonts. Nothing is downloaded.</dd></div>
@@ -117,8 +130,9 @@
           <li>Plates open doors of the same colour and symbol while someone, or a crate, stands on them.</li>
           <li>Block an earlier self and it <em>flubs</em>: it stays put, then carries on with its script from there.</li>
           <li>In the third act some roles are already on tape. You cannot re-record them, only get in their way. Watch tapes plays them alone.</li>
-          <li>Keys: arrows or WASD move, Space waits, Z undoes (and brings back a take you just cleared), R retakes, P goes back a role, H holds to the curtain, T watches the tapes, G shows their paths, M mutes.</li>
-          <li>Touch: swipe on the stage to move, tap it to wait.</li>
+          <li>Keys: arrows or WASD move, Space waits, Z undoes (and brings back a take you just cleared), R retakes, P goes back a role (and clears that role's take), H holds to the curtain, T watches the tapes, G shows their paths, N asks for a nudge once one is on offer, M mutes.</li>
+          <li>Stuck? After two curtains on a scene that is not working, a nudge is offered; after four, you may skip the scene and come back to it later.</li>
+          <li>Touch: swipe on the stage to move, tap it to wait; the buttons under the stage do the rest.</li>
         </ul>
         <button class="btn btn-primary" type="button" data-nav="title">Back to title</button>
       </div>

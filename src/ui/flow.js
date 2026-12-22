@@ -6,10 +6,13 @@
  *
  * Phases: idle → intro → play → (interlude → play)* → stuck | solved-intro → opening →
  * result, plus `preview` (watching the tapes alone), which returns to play.
+ *
+ * It also keeps count of the curtains that fell on a scene that was not working, which is
+ * what decides when a nudge and "Skip scene" are offered (PRD 4.7).
  */
 import { createSession, replayFrames } from '../core/session.js';
-import { countSteps, initialState, step } from '../core/sim.js';
-import { MOVES, runSummary } from './model.js';
+import { WAIT, countSteps, initialState, runTake, step } from '../core/sim.js';
+import { MOVES, NUDGE_AFTER, helpOffer, runSummary } from './model.js';
 import { DOOR_STYLES, roleStyle } from './theme.js';
 
 export const PHASES = Object.freeze(['idle', 'intro', 'play', 'interlude', 'stuck', 'solved-intro', 'opening', 'result', 'preview']);
@@ -20,6 +23,14 @@ const REHEARSE = ['undo', 'retake', 'prev'];
 const STEPS = ['U', 'D', 'L', 'R'];
 /** After a between-takes card is skipped, stray presses are ignored for this long. */
 const GUARD_MS = 400;
+
+/**
+ * Keys typed ahead must not leak into the next take: after a take's last beat, steps are
+ * dropped until the next card has been on screen this long. After that a step is
+ * deliberate: it lifts the card and is played. (Space, Enter and taps lift the card as soon
+ * as it is up and are never played.)
+ */
+export const KEY_GUARD_MS = 350;
 
 /** "A", "A and B", "A, B and C". */
 export function listLetters(count) {
@@ -75,6 +86,42 @@ export function tapePaths(level) {
   });
 }
 
+/**
+ * Each tape's route as the takes stand now: the recorded roles replay, the live role plays
+ * what it has played so far and then stands still. A tape that is blocked keeps its tile, so
+ * its route bends from the first flub on. `solo` is the undisturbed route, given only when
+ * the route differs from it, so the renderer can keep it as a faint line.
+ * @param {object} level
+ * @param {string[]} [recorded] full scripts of the recorded roles, tapes first
+ * @param {string} [live] the live role's actions so far
+ * @returns {{role: number, stops: {x: number, y: number, beat: number}[],
+ *   flubs: {x: number, y: number, beat: number}[], solo: object[]|null}[]}
+ */
+export function tapeRoutes(level, recorded = level.given, live = '') {
+  const taped = level.given.length;
+  if (!taped) return [];
+  const scripts = recorded.slice(0, level.roles);
+  if (scripts.length < level.roles) scripts.push(live.padEnd(level.beats, WAIT));
+  const { states, events } = runTake(level, scripts);
+  const solo = tapePaths(level);
+  return solo.map(({ role, stops: alone }) => {
+    const stops = [];
+    states.forEach((state, beat) => {
+      const { x, y } = state.actors[role];
+      const last = stops[stops.length - 1];
+      if (!last || last.x !== x || last.y !== y) stops.push({ x, y, beat });
+    });
+    const flubs = [];
+    events.forEach((beatEvents, i) => {
+      for (const event of beatEvents) {
+        if (event.type === 'flub' && event.role === role) flubs.push({ x: event.from[0], y: event.from[1], beat: i + 1 });
+      }
+    });
+    const same = stops.length === alone.length && stops.every((stop, i) => stop.x === alone[i].x && stop.y === alone[i].y && stop.beat === alone[i].beat);
+    return { role, stops, flubs, solo: same ? null : alone };
+  });
+}
+
 /** Non-wait actions in the scene's tapes: taken off the step counter and the par. */
 export function tapeSteps(level) {
   return countSteps(level.given);
@@ -85,7 +132,11 @@ export function playerPar(level) {
   return level.par === null ? null : level.par - tapeSteps(level);
 }
 
-/** The ribbons a scene offers: Improv or Clean, and Brisk only when the scene has a par. */
+/**
+ * The ribbons a scene offers: Improv (tape scenes) or Clean, and Brisk only when the scene
+ * has a par. A scene has no par when no slower way to solve it exists: the builder leaves
+ * it out, so that Brisk is never given away with every solve (QA finding F13).
+ */
 export function ribbonKinds(level) {
   return level.par === null ? [level.improv ? 'improv' : 'clean'] : [level.improv ? 'improv' : 'clean', 'brisk'];
 }
@@ -95,15 +146,23 @@ export class PlayFlow {
    * @param {object} options
    * @param {object} options.level parsed level
    * @param {object} options.host receives sync, card, toast, announce, sound, snap, move,
-   *   curtain, celebrate, solved, progress and exit calls (see play.js)
+   *   curtain, celebrate, solved, progress, help and exit calls (see play.js)
    * @param {{set: Function, clear: Function}} options.clock timers
    * @param {() => boolean} [options.isReduced] reduced motion
    * @param {boolean} [options.isLast] last scene of the game
    * @param {string} [options.label] "Act I · Scene 1"
    * @param {{recorded: string[], live: string}} [options.saved] a rehearsal to restore
+   * @param {string[]} [options.nudges] the scene's nudges, mildest first (PRD 4.7)
+   * @param {{fails: number, shown: number}} [options.help] failed curtains and nudges
+   *   shown so far, from an earlier visit to the scene
+   * @param {() => boolean} [options.isTouch] the player is on a touch screen: name buttons,
+   *   not keys
    */
-  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null }) {
-    Object.assign(this, { level, host, clock, isReduced, isLast, label });
+  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null, nudges = [], help = null, isTouch = () => false }) {
+    Object.assign(this, { level, host, clock, isReduced, isLast, label, nudges, isTouch });
+    this.help = { fails: help?.fails ?? 0, shown: Math.min(help?.shown ?? 0, nudges.length) };
+    this.cardAt = null;
+    this.routes = { key: null, paths: [] };
     this.session = createSession(level);
     this.restored = false;
     if (saved) {
@@ -135,6 +194,19 @@ export class PlayFlow {
 
   get tweenMs() {
     return this.reduced ? 0 : 140;
+  }
+
+  /** The name of a control as this player knows it: a key, or a button on a touch screen. */
+  control(key, button) {
+    return this.isTouch() ? button : key;
+  }
+
+  /**
+   * True from a take's last beat until its card has been up for KEY_GUARD_MS: movement and
+   * wait keys that arrive in that time were typed ahead and are dropped.
+   */
+  typedAhead() {
+    return this.cardAt === null || this.clock.now() - this.cardAt < KEY_GUARD_MS;
   }
 
   /* ------------------------------------------------------- sequences */
@@ -275,7 +347,7 @@ export class PlayFlow {
     if (first) direction = level.direction;
     if (first && taped > 0) {
       notes.push(`Role${many ? 's' : ''} ${listLetters(taped)} ${many ? 'are' : 'is'} already on tape. You can't re-record ${many ? 'them' : 'it'}, but you can get in ${many ? 'their' : 'its'} way.`);
-      notes.push(`Once the curtain is up, Watch tapes (T) plays ${many ? 'them' : 'it'} alone; the floor lines show where ${many ? 'they go' : 'it goes'}.`);
+      notes.push(`Once the curtain is up, Watch tapes${this.control(' (T)', '')} plays ${many ? 'them' : 'it'} alone; the floor lines show where ${many ? 'they go' : 'it goes'}.`);
     } else if (!first && taped > 0) {
       notes.push(role - taped === 1 && taped === 1 ? 'The tape and your earlier take replay beside you.' : 'The tapes and your earlier takes replay beside you.');
     } else if (!first) {
@@ -298,13 +370,18 @@ export class PlayFlow {
   /* -------------------------------------------------------- commands */
 
   /**
-   * @param {string} command U, D, L, R, W, undo, retake, prev, hold, continue, tapes or tap
+   * @param {string} command U, D, L, R, W, undo, retake, prev, hold, continue, tapes, nudge
+   *   or tap
    * @param {string} [source] 'keyboard', 'touch', 'mouse' or 'pointer'
    */
   command(command, source = 'keyboard') {
     if (this.phase === 'idle' || this.paused) return;
     if (REHEARSE.includes(command)) {
       this.rehearse(command);
+      return;
+    }
+    if (command === 'nudge') {
+      this.nudge();
       return;
     }
     const isMove = MOVES.includes(command);
@@ -327,11 +404,19 @@ export class PlayFlow {
         break;
       }
       case 'interlude':
-        // Nothing but Enter, Space or a tap touches the between-takes card, and only once
-        // it is on screen; steps are never carried into the new take.
-        if (this.cardUp && (tap || command === 'W' || command === 'continue')) {
+        // Nothing touches the between-takes card before it is on screen, so keys typed past
+        // the end of a take never become the first beats of the next role. Once it is up,
+        // Enter, Space or a tap lift it and are not played (a wait would spend the spare
+        // beat), and stray presses just after are dropped. A step lifts it and is played,
+        // as on a scene's first card, but only once the card has been up for a moment:
+        // before that it was typed ahead.
+        if (!this.cardUp) break;
+        if (tap || command === 'W' || command === 'continue') {
           this.skip();
           this.guardUntil = this.clock.now() + GUARD_MS;
+        } else if (STEPS.includes(command) && !this.typedAhead()) {
+          this.skip();
+          if (this.phase === 'play') this.act(command);
         }
         break;
       case 'solved-intro':
@@ -340,8 +425,9 @@ export class PlayFlow {
         this.skip();
         break;
       case 'stuck':
-        // Only an explicit Enter retakes; a stray click or tap does nothing here.
-        if (command === 'continue') this.rehearse('retake');
+        // Only an explicit Enter acts here, and it does the gentle thing: one beat back.
+        // A stray click or tap does nothing.
+        if (command === 'continue') this.rehearse('undo');
         break;
       case 'result':
         if (command === 'continue') this.host.exit('next');
@@ -354,7 +440,10 @@ export class PlayFlow {
   cardAction(action) {
     if (this.phase === 'idle' || this.paused) return;
     if (REHEARSE.includes(action)) this.rehearse(action);
-    else if (action === 'replay' && this.session.status === 'solved') this.begin(this.openingSequence(true));
+    else if (action === 'nudge') this.nudge();
+    else if (action === 'skip') {
+      if (this.offer().skip) this.host.exit('skip');
+    } else if (action === 'replay' && this.session.status === 'solved') this.begin(this.openingSequence(true));
     else if (action === 'next' || action === 'again' || action === 'scenes') this.host.exit(action);
   }
 
@@ -368,7 +457,7 @@ export class PlayFlow {
     this.describeBeat(events);
     this.host.progress();
     this.host.sync();
-    if (session.status !== 'playing') this.begin(this.endOfTakeSequence([]));
+    if (session.status !== 'playing') this.begin(this.endOfTakeSequence([], true));
   }
 
   hold() {
@@ -383,7 +472,39 @@ export class PlayFlow {
       frames.push({ state: states[beat + 1], events: events[beat], beat: beat + 1 });
     }
     this.host.progress();
-    this.begin(this.endOfTakeSequence(frames));
+    this.begin(this.endOfTakeSequence(frames, true));
+  }
+
+  /* ------------------------------------------------------ nudge and skip */
+
+  /** What the player may ask for now: a nudge, a further nudge, skipping the scene. */
+  offer() {
+    return helpOffer(this.help.fails, this.nudges.length, this.help.shown);
+  }
+
+  /** The nudges the player has asked for so far. */
+  shownNudges() {
+    return this.nudges.slice(0, this.help.shown);
+  }
+
+  /**
+   * Shows the next nudge, or the last one again. Before one is on offer the request is
+   * turned down with a line that says when it will be.
+   */
+  nudge() {
+    const offer = this.offer();
+    if (!offer.nudge) {
+      this.refuse(this.nudges.length ? `A nudge is offered after ${NUDGE_AFTER} curtains that don't work` : '');
+      return;
+    }
+    if (offer.more) {
+      this.help.shown += 1;
+      this.host.help({ ...this.help });
+    }
+    this.host.sound('ui');
+    this.host.announce(`Nudge: ${this.nudges[this.help.shown - 1]}`);
+    if (this.phase === 'stuck') this.host.card('stuck', this.stuckCard());
+    this.host.sync();
   }
 
   /**
@@ -415,7 +536,7 @@ export class PlayFlow {
       before.previousRole();
       crossed = true;
       this.discarded = { ...snapshot, role: before.liveRole };
-      toast = `Back to Role ${roleStyle(before.liveRole).letter} · Z brings your takes back`;
+      toast = `Role ${roleStyle(before.liveRole).letter}'s take cleared · ${this.control('Z', 'Undo')} brings it back`;
     } else if (op === 'retake') {
       if (before.beat === 0) {
         if (this.phase !== 'play') this.skip();
@@ -424,7 +545,7 @@ export class PlayFlow {
       }
       before.retake();
       this.discarded = { ...snapshot, role: before.liveRole };
-      toast = 'Take cleared · Z brings it back';
+      toast = `Take cleared · ${this.control('Z', 'Undo')} brings it back`;
     } else if (this.discarded && before.beat === 0 && before.liveRole === this.discarded.role) {
       // Undo straight after a retake or previous-role restores what was thrown away.
       next = createSession(this.level, this.discarded);
@@ -476,10 +597,20 @@ export class PlayFlow {
 
   /* ---------------------------------------------------- end of a take */
 
-  *endOfTakeSequence(frames) {
+  /**
+   * @param {object[]} frames beats still to be shown (after Hold)
+   * @param {boolean} [fresh] the curtain has just fallen on a take the player finished, as
+   *   opposed to a position that was restored: only those count as failed curtains
+   */
+  *endOfTakeSequence(frames, fresh = false) {
     const session = this.session;
     const status = session.status;
+    this.cardAt = null;
     this.phase = status === 'solved' ? 'solved-intro' : session.canAdvance ? 'interlude' : 'stuck';
+    if (this.phase === 'stuck' && fresh) {
+      this.help.fails += 1;
+      this.host.help({ ...this.help });
+    }
     if (status === 'solved') this.host.solved(session.ribbons, session.steps);
     this.host.sync();
 
@@ -507,6 +638,7 @@ export class PlayFlow {
       const card = this.takeCard(false);
       this.host.card('take', card);
       this.cardUp = true;
+      this.cardAt = this.clock.now();
       this.host.sound('clapper');
       const style = roleStyle(session.liveRole);
       this.host.announce(`Take ${card.takeNo} of ${card.takeTotal}. You are now Role ${style.letter}, ${style.name}. ${card.notes.join(' ')}`);
@@ -522,7 +654,7 @@ export class PlayFlow {
       this.host.sound('stuck');
       const card = this.stuckCard();
       this.host.card('stuck', card);
-      this.host.announce(`The scene isn't working yet. ${card.why}`);
+      this.host.announce(`The scene isn't working yet. ${card.why} ${card.advice}`);
     } else {
       this.host.sound('mark');
       yield* this.openingSequence(false);
@@ -535,7 +667,23 @@ export class PlayFlow {
     const why = empty === 0
       ? 'Every role has to be recorded.'
       : `${empty === 1 ? 'One mark is' : `${empty} marks are`} still empty at the curtain.`;
-    return { why, canPrev: session.liveRole > session.locked };
+    const canPrev = session.liveRole > session.locked;
+    const offer = this.offer();
+    const nudges = this.shownNudges();
+    let advice = `${this.control('Z', 'Undo')} steps back a beat; ${this.control('R', 'Retake')} runs the take again.`;
+    if (offer.nudge && !nudges.length) advice = `Step back a beat, run the take again, or ask for a nudge${this.control(' (N)', '')}.`;
+    return {
+      why,
+      advice,
+      canPrev,
+      prevLetter: canPrev ? roleStyle(session.liveRole - 1).letter : '',
+      nudges,
+      // The button reads "Need a nudge?" first and "Another nudge" while one is left.
+      nudgeButton: offer.more ? (nudges.length ? 'Another nudge' : 'Need a nudge?') : '',
+      canSkip: offer.skip,
+      skipButton: offer.skip ? 'Skip scene' : '',
+      last: this.isLast,
+    };
   }
 
   /**
@@ -561,6 +709,7 @@ export class PlayFlow {
     this.host.snap(replay.states[0]);
     this.host.sync();
     this.host.card('opening', { title: this.level.title });
+    this.cardAt = this.clock.now();
     this.host.sound('overture');
     this.host.announce('The scene works. Opening night!');
     yield this.reduced ? 350 : again ? 1000 : 520;
@@ -604,7 +753,7 @@ export class PlayFlow {
     const list = ribbonKinds(level).map((kind) => {
       if (kind === 'improv') return { kind, earned: true, name: 'Improv', note: 'This scene only works when a tape flubs. You made it happen.' };
       if (kind === 'clean') return { kind, earned: ribbons.clean, name: 'Clean', note: ribbons.clean ? 'Not a single flub.' : 'Solve it with no flubs.' };
-      return { kind, earned: ribbons.brisk, name: 'Brisk', note: ribbons.brisk ? `Par ${par} or under.` : `Use ${par} steps or fewer.` };
+      return { kind, earned: ribbons.brisk, name: 'Brisk', note: ribbons.brisk ? `Par ${par} or under.` : `Use ${par} moves or fewer. Waits are free; a bump counts.` };
     });
     return {
       label: this.label,
@@ -696,7 +845,25 @@ export class PlayFlow {
       mode: this.mode,
       liveRole: playing ? this.session.liveRole : -1,
       taped: this.mode === 'opening' ? 0 : this.session.locked,
+      paths: this.paths(),
     };
+  }
+
+  /**
+   * The tape routes to draw on the floor: as the takes stand now while rehearsing, and the
+   * undisturbed routes while the tapes are being watched alone. None on opening night.
+   */
+  paths() {
+    if (this.mode === 'opening' || !this.session.locked) return [];
+    const { recorded, live } = this.session;
+    const key = this.mode === 'preview' ? 'solo' : `${recorded.join(',')}/${live}`;
+    if (this.routes.key !== key) {
+      const paths = this.mode === 'preview'
+        ? tapePaths(this.level).map((path) => ({ ...path, flubs: [], solo: null }))
+        : tapeRoutes(this.level, recorded, live);
+      this.routes = { key, paths };
+    }
+    return this.routes.paths;
   }
 
   /** Everything the HUD shows, derived from the session (or the replay or the preview). */
@@ -738,6 +905,8 @@ export class PlayFlow {
       canWait: playing,
       canTapes: taped > 0 && (this.phase === 'play' || this.phase === 'preview'),
       marksCovered: level.marks.filter(([x, y]) => session.state.actors.some((a) => a.x === x && a.y === y)).length,
+      prevLetter: session.liveRole > taped ? roleStyle(session.liveRole - 1).letter : '',
+      help: { ...this.offer(), fails: this.help.fails, nudges: this.shownNudges() },
     };
   }
 
@@ -762,6 +931,10 @@ export class PlayFlow {
       flubs: session.flubs,
       steps: session.steps,
       paused: this.paused,
+      fails: this.help.fails,
+      nudgesShown: this.help.shown,
+      // False while a movement key would be dropped as typed ahead (or has no meaning).
+      acceptsMoves: this.phase === 'play' || this.phase === 'intro' || (this.phase === 'interlude' && this.cardUp && !this.typedAhead()),
     };
   }
 

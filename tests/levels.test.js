@@ -111,20 +111,38 @@ describe('par', () => {
     }
   });
 
-  test('Act III: par is the exhaustive minimum with the tapes locked, tapes counted', () => {
+  test('Act III: the stored solution is the exhaustive minimum with the tapes locked, tapes counted', () => {
     for (const { def, level, tapes } of taped) {
       const best = dsolve(level, { fixed: tapes, minSteps: true });
       assert.equal(best.exhaustive, true, def.id);
-      assert.equal(best.steps, def.par, def.id);
+      assert.equal(best.steps, countSteps(def.solution), def.id);
+      if (def.par !== null) assert.equal(best.steps, def.par, def.id);
     }
   });
 
-  test('par is kept only where a slower solve exists: the par line has a spare beat', () => {
-    for (const { def } of scenes) {
-      const mine = def.solution.slice((def.given ?? []).length).join('');
-      assert.equal(def.par !== null, mine.includes(WAIT), def.id);
+  test('Acts I and II keep par where a slower solve exists: the par line has a spare beat', () => {
+    for (const { def } of scripted) {
+      assert.equal(def.par !== null, def.solution.join('').includes(WAIT), def.id);
       if (def.par !== null) assert.equal(countSteps(def.solution), def.par, `${def.id}: stored solution is the par line`);
     }
+  });
+
+  test('F13, Act III: par (and so Brisk) is kept only where some solved ending costs more moves', () => {
+    const offered = [];
+    for (const { def, level, tapes } of taped) {
+      const result = dsolve(level, { fixed: tapes, minSteps: true });
+      assert.equal(result.exhaustive, true, def.id);
+      const spread = result.all.some((ending) => ending.steps > result.steps);
+      assert.equal(def.par !== null, spread, `${def.id}: endings cost ${result.all.map((e) => e.steps).join(', ')}`);
+      if (spread) offered.push(def.id);
+    }
+    // At present only the finale has slower endings, so it alone offers Brisk in Act III.
+    assert.deepEqual(offered, ['a3s8']);
+  });
+
+  test('ribbons on offer: two where there is a par, one elsewhere', () => {
+    const total = LEVELS.reduce((sum, def) => sum + (def.par === null ? 1 : 2), 0);
+    assert.equal(total, 33);
   });
 });
 
@@ -279,5 +297,263 @@ describe('the ideas hold', () => {
       const final = runTake(level, ending.scripts).states.at(-1);
       assert.ok(final.actors[0].flubs >= 1 && final.actors[1].flubs >= 1);
     }
+  });
+});
+
+describe('nudges (PRD 4.7)', () => {
+  const run = (id) => {
+    const { def, level } = scene(id);
+    const { states, events } = runTake(level, def.solution);
+    const at = (beat, role) => [states[beat].actors[role].x, states[beat].actors[role].y];
+    const on = (beat, role, [x, y]) => states[beat].actors[role].x === x && states[beat].actors[role].y === y;
+    const end = (role) => at(level.beats, role);
+    const crate = (beat = level.beats) => [states[beat].crates[0].x, states[beat].crates[0].y];
+    /** Beats (1-based) on which a role flubbed. */
+    const flubs = (role) => events.flatMap((beat, i) => (beat.some((e) => e.type === 'flub' && e.role === role) ? [i + 1] : []));
+    /** First beat after which the role stands on the tile, or -1. */
+    const arrives = (role, tile) => states.findIndex((_, beat) => on(beat, role, tile));
+    /** First beat after `from` on which the role is no longer on the tile. */
+    const leaves = (role, tile, from) => states.findIndex((_, beat) => beat > from && !on(beat, role, tile));
+    const plate = (colour, n = 0) => level.plates.filter((p) => p[2] === colour)[n].slice(0, 2);
+    const door = (colour, n = 0) => level.doors.filter((d) => d[2] === colour)[n].slice(0, 2);
+    return { def, level, states, events, at, on, end, crate, flubs, arrives, leaves, plate, door };
+  };
+
+  test('every scene has a nudge and a stronger one, short enough to show, in the house wording', () => {
+    for (const def of LEVELS) {
+      for (const key of ['nudge', 'nudge2']) {
+        const text = def[key];
+        assert.equal(typeof text, 'string', `${def.id} ${key}`);
+        assert.ok(text.length > 30 && text.length <= 215, `${def.id} ${key} is ${text.length} characters`);
+        assert.doesNotMatch(text, /tape mark|trunk|\b(he|she|him|her|his|hers)\b/i, `${def.id} ${key}`);
+        if (def.act < 3) assert.doesNotMatch(text, /\btapes?\b/i, `${def.id} ${key} mentions tape before Act III`);
+        // Nudges are read on touch screens too: they never name a key.
+        assert.doesNotMatch(text, /\b(arrow keys?|WASD|Space|Enter|press [A-Z]\b)/, `${def.id} ${key} names a key`);
+        assert.notEqual(text, def.hint);
+        assert.notEqual(text, def.direction);
+      }
+      assert.notEqual(def.nudge, def.nudge2, def.id);
+    }
+  });
+
+  test('a hint that names keys has a touch twin that does not', () => {
+    const keys = /Arrow keys|WASD|\bSpace\b|\b[A-Z] (goes|holds|takes|waits|undoes)\b/;
+    for (const def of LEVELS) {
+      if (def.hint && keys.test(def.hint)) {
+        assert.equal(typeof def.hintTouch, 'string', `${def.id} needs hintTouch`);
+        assert.doesNotMatch(def.hintTouch, keys, def.id);
+        assert.ok(def.hintTouch.length <= 190, def.id);
+      } else assert.equal(def.hintTouch, undefined, `${def.id} has a touch hint it does not need`);
+    }
+  });
+
+  // Each nudge makes claims about its scene. These check the claims against the stored
+  // solution (and, where a nudge says something cannot work, against the rules).
+  test('a1s1: six steps one way and eight the other; the right-hand way is as the nudge spells it', () => {
+    const { level } = scene('a1s1');
+    assert.equal(verifySolution(level, ['RRDDLLW']).solved, true);
+    fails('a1s1', ['LLDDDRR']);
+    assert.equal(verifySolution(bare(scene('a1s1').def, { beats: 8 }), ['LLDDDRRU']).solved, true, 'the long way is eight steps');
+  });
+
+  test('a1s2: The Lead waits one beat on the plate, leaves it, and ends on the left mark two steps away', () => {
+    const s = run('a1s2');
+    const plate = s.plate('a');
+    const on = s.arrives(0, plate);
+    assert.equal(s.leaves(0, plate, on) - on, 2, 'on the plate for the beat it arrives and one more');
+    assert.deepEqual(s.end(0), [plate[0] - 2, plate[1]]);
+    assert.ok(s.on(on + 1, 1, s.door('a')), 'The Rival steps into the doorway while The Lead waits');
+  });
+
+  test('a1s3: The Lead is first in and takes the lower mark; six steps for The Rival, five for The Lead', () => {
+    const s = run('a1s3');
+    assert.ok(s.end(0)[1] > s.end(1)[1]);
+    assert.deepEqual([countSteps([s.def.solution[0]]), countSteps([s.def.solution[1]])], [5, 6]);
+    assert.equal(s.level.beats, 7);
+  });
+
+  test('a1s4: The Lead steps into the doorway on the beat after The Rival steps onto the plate', () => {
+    const s = run('a1s4');
+    const onPlate = s.arrives(1, s.plate('a'));
+    assert.equal(s.arrives(0, s.door('a')), onPlate + 1);
+    const [px, py] = s.plate('a');
+    assert.deepEqual(s.at(0, 1), [px + 1, py], 'the plate is one step from the entrance');
+    assert.deepEqual(s.end(1), [px - 1, py], 'and the mark one step beyond');
+  });
+
+  test('a1s5: The Rival waits in the first doorway until The Lead is on the second plate, three steps on', () => {
+    const s = run('a1s5');
+    const [first, second] = [s.plate('a'), s.plate('b')];
+    assert.equal(second[0] - first[0], 3);
+    const inFirst = s.arrives(1, s.door('a'));
+    assert.ok(s.on(inFirst - 1, 0, first), 'The Rival steps in while The Lead is on the first plate');
+    const onSecond = s.arrives(0, second);
+    assert.ok(s.on(onSecond, 1, s.door('a')), 'still in the first doorway when The Lead arrives');
+    assert.equal(s.arrives(1, s.door('b')), onSecond + 1, 'then straight into the second');
+  });
+
+  test('a1s6: The Lead never waits; The Rival is first in and leaves the inside plate as The Lead steps into the doorway', () => {
+    const s = run('a1s6');
+    assert.doesNotMatch(s.def.solution[0], /W/);
+    const [outside, inside] = [s.plate('a', 0), s.plate('a', 1)];
+    assert.equal(s.arrives(0, outside), 2, 'two steps to the outside plate');
+    const leadIn = s.arrives(0, s.door('a'));
+    assert.ok(s.arrives(1, s.door('a')) < leadIn);
+    assert.equal(s.leaves(1, inside, s.arrives(1, inside)), leadIn);
+    assert.ok(s.end(1)[1] > s.end(0)[1], 'The Rival takes the lower mark');
+  });
+
+  test('a2s1: The Lead brings the crate to the junction, The Rival pushes it down twice and stops on the lower mark', () => {
+    const s = run('a2s1');
+    const pushes = (role) => s.events.flat().filter((e) => e.type === 'push' && e.role === role);
+    assert.ok(pushes(0).every((e) => e.action === 'R') && pushes(0).length > 0);
+    assert.deepEqual(pushes(1).map((e) => e.action), ['D', 'D']);
+    const lower = s.level.marks.find(([, y]) => y === Math.max(...s.level.marks.map((m) => m[1])));
+    assert.deepEqual(s.end(1), lower);
+    assert.deepEqual(s.crate(), [lower[0], lower[1] + 1]);
+  });
+
+  test('a2s2: three pushes left put the crate on the lower plate; The Lead holds the upper one and goes in last', () => {
+    const s = run('a2s2');
+    const pushes = s.events.flat().filter((e) => e.type === 'push');
+    assert.deepEqual(pushes.map((e) => `${e.role}${e.action}`), ['1L', '1L', '1L']);
+    const [upper, lower] = [s.plate('a', 0), s.plate('a', 1)];
+    assert.deepEqual(s.crate(), lower);
+    const firstPush = s.events.findIndex((beat) => beat.some((e) => e.type === 'push'));
+    assert.ok(s.on(firstPush, 0, upper), 'The Lead is on the upper plate when the crate goes through');
+    const through = (role) => s.states.findLastIndex((_, beat) => s.on(beat, role, s.door('a')));
+    assert.ok(through(0) > through(1));
+  });
+
+  test('a2s3: both roles use the left-hand door, so the crate is on the blue circle plate and The Lead holds the green triangle', () => {
+    const s = run('a2s3');
+    const [left, second] = [s.door('a'), s.door('b')];
+    assert.ok(left[0] < second[0]);
+    assert.ok(s.arrives(0, left) > 0 && s.arrives(1, left) > 0, 'both pass the left-hand door');
+    assert.equal(s.arrives(0, second), -1, 'only The Rival passes the second');
+    assert.deepEqual(s.crate(), s.plate('a'));
+    const held = s.arrives(0, s.plate('b'));
+    assert.equal(s.leaves(0, s.plate('b'), held), s.arrives(1, second), 'The Lead leaves as The Rival steps into the second doorway');
+  });
+
+  test('a2s4: The Lead waits in the doorway and steps out on the beat The Rival, beside the door, steps in', () => {
+    const s = run('a2s4');
+    const d = s.door('a');
+    const leadIn = s.arrives(0, d);
+    const leadOut = s.leaves(0, d, leadIn);
+    assert.ok(leadOut - leadIn >= 2, 'The Lead waits there');
+    assert.deepEqual(s.at(leadOut - 1, 1), [d[0] - 1, d[1]]);
+    assert.equal(s.arrives(1, d), leadOut);
+  });
+
+  test('a2s5: The Lead does not wait on the plate; The Rival wedges the crate and never goes through', () => {
+    const s = run('a2s5');
+    const p = s.plate('a');
+    const on = s.arrives(0, p);
+    assert.equal(s.leaves(0, p, on), on + 1);
+    const d = s.door('a');
+    assert.ok(s.states.some((state) => state.crates[0].x === d[0] && state.crates[0].y === d[1]), 'the crate stands in the doorway');
+    assert.equal(s.arrives(1, d), -1);
+    const lower = s.end(0);
+    assert.deepEqual(s.crate(), [lower[0] - 1, lower[1]], 'pushed on past the lower mark');
+    assert.deepEqual(s.end(1), [s.at(0, 1)[0] - 1, s.at(0, 1)[1]], 'The Rival ends beside the Rival\'s entrance');
+  });
+
+  test('a2s6: The Lead steps off the plate on the beat the crate is pushed onto it; The Rival is in first', () => {
+    const s = run('a2s6');
+    const p = s.plate('a');
+    const off = s.leaves(0, p, s.arrives(0, p));
+    assert.deepEqual(s.crate(off), p);
+    assert.notDeepEqual(s.crate(off - 1), p);
+    const through = (role) => s.arrives(role, s.door('a'));
+    assert.ok(through(1) < through(0) && through(1) < through(2));
+    assert.ok(s.arrives(1, s.plate('b')) <= s.events.findIndex((beat) => beat.some((e) => e.type === 'push')), 'The Rival is on the inside plate before the crate first moves');
+    assert.ok(s.end(1)[0] < s.end(0)[0] && s.end(0)[0] < s.end(2)[0], 'The Rival moved along the marks');
+  });
+
+  test('a3s1: up into the corridor on the first beat, the tape loses its next step and stops one tile short', () => {
+    const s = run('a3s1');
+    assert.equal(s.def.solution[1][0], 'U');
+    assert.deepEqual(s.flubs(0), [2]);
+    const solo = runTake(s.level, s.def.given).states.at(-1).actors[0];
+    assert.deepEqual(s.end(0), [solo.x - 1, solo.y]);
+  });
+
+  test('a3s2: the tape loses one step in the top corridor, at the corner, and passes the door while The Fool holds the plate', () => {
+    const s = run('a3s2');
+    const [beat] = s.flubs(0);
+    assert.equal(s.flubs(0).length, 1);
+    assert.equal(s.at(beat, 0)[1], s.at(0, 0)[1], 'still in the top corridor');
+    const solo = runTake(s.level, s.def.given).states;
+    assert.deepEqual(s.at(beat, 1), [solo[beat].actors[0].x, solo[beat].actors[0].y], 'The Rival stands where the tape would have turned');
+    const inDoor = s.arrives(0, s.door('a'));
+    assert.ok(inDoor > 0 && s.on(inDoor - 1, 2, s.plate('a')));
+    assert.equal(s.def.solution[1].at(-1), 'R', 'The Rival steps on to the mark at the end');
+  });
+
+  test('a3s3: the tape\'s one lost step is its last along the top, pushing the crate at the wall; the crate ends on the plate', () => {
+    const s = run('a3s3');
+    const lastRight = s.def.given[0].lastIndexOf('R') + 1;
+    assert.deepEqual(s.flubs(0), [lastRight]);
+    assert.deepEqual(s.crate(), s.plate('a'));
+    const pushers = new Set(s.events.flat().filter((e) => e.type === 'push').map((e) => e.role));
+    assert.deepEqual([...pushers].sort(), [0, 1], 'The Rival brings the crate up, the tape carries it');
+    assert.ok(s.arrives(2, s.plate('b')) < s.arrives(1, s.door('b')), 'The Fool\'s plate opens The Rival\'s door');
+  });
+
+  test('a3s4: one stumble by the lower tape makes the upper tape stumble at the door; then coat-tails', () => {
+    const s = run('a3s4');
+    assert.equal(s.flubs(1).length, 1);
+    assert.equal(s.flubs(0).length, 1);
+    assert.ok(s.flubs(1)[0] < s.flubs(0)[0]);
+    const d = s.door('a');
+    const order = [0, 2, 3].map((role) => s.arrives(role, d));
+    assert.ok(order[0] < order[1] && order[1] < order[2], 'the tape, The Fool, The Queen');
+    assert.equal(s.leaves(0, d, order[0]), order[1], 'The Fool steps in as the tape steps out');
+    assert.equal(s.leaves(2, d, order[1]), order[2], 'The Queen steps in as The Fool steps out');
+    assert.ok(s.level.marks.some(([x, y]) => x === s.end(1)[0] && y === s.end(1)[1]), 'the lower tape stops on its mark');
+  });
+
+  test('a3s5: the tape finds its door shut once, on its third beat; The Rival is on, off and on the plate', () => {
+    const s = run('a3s5');
+    assert.deepEqual(s.flubs(0), [3]);
+    const p = s.plate('a');
+    assert.deepEqual([1, 2, 3].map((beat) => s.on(beat, 1, p)), [true, false, true]);
+    assert.ok(s.arrives(2, s.plate('b')) < s.arrives(1, s.door('b')), 'The Fool holds the far plate for The Rival');
+  });
+
+  test('a3s6: the tape walks into The Rival on the plate; the second door opens the beat after the tape treads on it', () => {
+    const s = run('a3s6');
+    const p = s.plate('a');
+    const [beat] = s.flubs(0);
+    assert.equal(s.flubs(0).length, 1);
+    assert.ok(s.on(beat - 1, 1, p), 'The Rival is on the plate when the tape arrives');
+    assert.ok(s.on(s.arrives(2, s.door('a', 0)) - 1, 1, p), 'first door: while The Rival is on the plate');
+    assert.equal(s.arrives(2, s.door('a', 1)), s.arrives(0, p) + 1, 'second door: the beat after the tape treads on it');
+    assert.ok(s.arrives(2, s.plate('b')) < s.arrives(1, s.door('b')));
+  });
+
+  test('a3s7: the tape is blocked on its step after the plate and stays there; The Fool is first through and takes the far mark', () => {
+    const s = run('a3s7');
+    const p = s.plate('a');
+    const onPlate = s.arrives(0, p);
+    assert.equal(s.flubs(0)[0], onPlate + 1);
+    assert.deepEqual(s.end(0), p);
+    assert.ok(s.arrives(2, s.door('a', 0)) < s.arrives(1, s.door('a', 0)));
+    assert.ok(s.end(2)[0] > s.end(1)[0]);
+  });
+
+  test('a3s8: one cut-in makes both tapes stumble; The Fool holds the orange plate for The Queen; the crate ends on the pit plate', () => {
+    const s = run('a3s8');
+    assert.equal(s.flubs(0).length, 1);
+    assert.equal(s.flubs(1).length, 1);
+    assert.ok(s.flubs(0)[0] < s.flubs(1)[0]);
+    const queenIn = s.arrives(3, s.door('c'));
+    assert.ok(s.on(queenIn - 1, 2, s.plate('c')), 'The Fool is on the plate as The Queen steps into the doorway');
+    assert.deepEqual(s.crate(), s.plate('a'));
+    const pushers = s.events.flat().filter((e) => e.type === 'push').map((e) => e.role);
+    assert.equal(pushers[0], 2, 'The Fool pushes the crate into the lane');
+    assert.ok(pushers.slice(1).every((role) => role === 3), 'The Queen pushes it down');
+    assert.ok(s.arrives(2, s.door('a')) > 0, 'and that opens The Fool\'s door');
   });
 });
