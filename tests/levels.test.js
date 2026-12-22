@@ -51,7 +51,7 @@ describe('scene list', () => {
 
   test('most stages are small and three and four roles arrive late', () => {
     const small = scenes.filter(({ level }) => level.width <= 8 && level.height <= 6);
-    assert.ok(small.length >= 12, `only ${small.length} scenes fit 8x6`);
+    assert.ok(small.length > scenes.length / 2, `only ${small.length} scenes fit 8x6`);
     assert.ok(scenes.slice(0, 11).every(({ level }) => level.roles <= 2));
     assert.equal(byId('a2s6').roles, 3);
     assert.equal(byId('a3s6').roles, 4);
@@ -109,11 +109,21 @@ describe('improv scenes (Act III)', () => {
     }
   });
 
-  test('a given take replays cleanly on its own: nothing in it bumps until you interfere', () => {
+  // a3s5's tape was "recorded with the doors propped open": alone it bumps at its shut door.
+  test('a given take replays cleanly on its own, except the one taped with the doors open', () => {
     for (const { def, level } of improv) {
       const { events } = runTake(level, def.given);
       const blocked = events.flat().filter((event) => event.type === 'flub' || event.type === 'bump');
-      assert.deepEqual(blocked, [], def.id);
+      if (def.id === 'a3s5') assert.ok(blocked.length > 0, def.id);
+      else assert.deepEqual(blocked, [], def.id);
+    }
+  });
+
+  test('s2 to s6 ask for six to fourteen actions from the player; s1 stays short', () => {
+    for (const { def } of improv) {
+      const mine = countSteps(def.solution.slice(def.given.length));
+      if (def.id === 'a3s1') assert.ok(mine <= 3, def.id);
+      else assert.ok(mine >= 6 && mine <= 14, `${def.id}: ${mine}`);
     }
   });
 
@@ -174,30 +184,39 @@ describe('the ideas hold: naive play fails', () => {
     fails('a1s5', ['RRRRW', 'LLWWW']);
   });
 
-  test('a1s6 uses both plates; a2s6 ends with the crate on the plate and all three inside', () => {
-    const after = byId('a1s6');
-    const quick = solve(after, { minSteps: true, count: 50 });
+  test('a1s6 needs both plates', () => {
+    const quick = solve(byId('a1s6'), { minSteps: true, count: 50 });
     assert.equal(quick.endings, 2, 'the two endings differ only in who takes which mark');
     const noInnerPlate = parseLevel({ ...LEVELS[5], map: LEVELS[5].map.map((row) => row.replace('Aa', 'A.')), solution: undefined });
     assert.equal(solve(noInnerPlate).solved, false);
+  });
 
+  test('a2s6: the crate is strictly required: every solved ending has it on the plate', () => {
     const room = byId('a2s6');
-    const { states } = runTake(room, solve(room, { minSteps: true }).scripts);
-    const final = states[states.length - 1];
     const [px, py] = room.plates.find(([, , colour]) => colour === 'a');
-    assert.ok(final.crates.some((crate) => crate.x === px && crate.y === py));
+    const result = dsolve(room, {});
+    assert.equal(result.exhaustive, true);
+    assert.ok(result.all.length >= 1);
+    for (const ending of result.all) {
+      const { states } = runTake(room, ending.scripts);
+      const final = states[states.length - 1];
+      assert.ok(final.crates.some((crate) => crate.x === px && crate.y === py));
+    }
   });
 
   test('a2s2: pushing the crate straight through parks it on a mark', () => {
     fails('a2s2', ['RRRWWWW', 'DDDWWWW']);
   });
 
-  test('a2s4: letting her pass and then following is a beat late, and she cannot stop to hold', () => {
-    fails('a2s4', ['RRRRR', 'WWUUU']);
-    fails('a2s4', ['RRRWR', 'UUUUU']);
-    const result = solve(byId('a2s4'), { count: 50 });
-    assert.equal(result.endings, 1);
-    assert.equal(result.scripts[0], 'RRRRR');
+  test('a2s4: only tailgating works: the leader must pause in the doorway and the holder must hold', () => {
+    const level = byId('a2s4');
+    const result = solve(level, { count: 50 });
+    assert.equal(result.exhaustive, true);
+    assert.equal(result.endings, 2, 'who takes which mark');
+    fails('a2s4', ['RRRRRWWWW', 'RWRRRRRDW']); // the leader walks straight through
+    fails('a2s4', ['RRRWWRRWW', 'RRRRRRRRR']); // the holder leaves the plate a beat early
+    const swapped = parseLevel({ ...LEVELS[9], map: LEVELS[9].map.map((row) => row.replace('2a1', '1a2')), solution: undefined });
+    assert.equal(solve(swapped).solved, false, 'a higher-numbered leader cannot be tailgated');
   });
 
   test('a2s5: without the wedge the door is shut when she arrives', () => {
@@ -205,14 +224,21 @@ describe('the ideas hold: naive play fails', () => {
     fails('a2s5', ['LLLLLL', 'WDULWW']);
   });
 
-  test('a3s1: blocking for two beats, or crossing behind, is no good', () => {
-    fails('a3s1', ['RRRRD', 'DWUUW']);
-    fails('a3s1', ['RRRRD', 'WWDUU']);
+  test('a3s1: crossing behind the tape, or dawdling in front of it, is no good', () => {
+    fails('a3s1', ['RRRRRD', 'WWUUWW']);
+    fails('a3s1', ['RRRRRD', 'UWUWWW']);
   });
 
-  test('a3s4: stumbling the second tape after it has crossed the plate fixes only one of them', () => {
-    const level = byId('a3s4');
-    const late = ['RRWRRR', 'RRRRRW', 'WWWUUW'];
-    assert.equal(verifySolution(level, late).solved, false);
+  test('a3s3: a crate that reaches the lane after the tape has passed is no use', () => {
+    fails('a3s3', ['WWWWRRRRRRDW', 'RDRWWWWUUDDW', 'WWWWWWWWWRRW']);
+  });
+
+  test('a3s4: crossing behind the lower tape fixes neither, and the door never opens for you', () => {
+    fails('a3s4', ['RRWRRRRW', 'RRRRRWWW', 'WWUUURRU']);
+  });
+
+  test('a3s5: a plate held without the blink lets the tape overshoot; no early hold strands the partner', () => {
+    fails('a3s5', ['RRRRRRWW', 'RWWRWRRR', 'WRRRRWWR']);
+    fails('a3s5', ['RRRRRRWW', 'WWRRWRRR', 'WRRRRWWR']);
   });
 });
