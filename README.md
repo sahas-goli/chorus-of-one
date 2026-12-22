@@ -6,6 +6,10 @@ In Act III the rest of the cast has already recorded their parts and gone home. 
 
 ![A taped role and a live role on stage](docs/screenshots/tapes-mid-play.png)
 
+![Two takes of one scene, then opening night](docs/trailer/chorus-of-one.gif)
+
+A 30-second silent trailer is in `docs/trailer/` (`npm run trailer` records it again from the real game).
+
 Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 1.
 
 ## Play

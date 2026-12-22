@@ -27,6 +27,7 @@ Times are UTC on 2026-12-22. The rows for commits before 08:54 were reconstructe
 - **Second review** (commit "second independent review"): a fresh review agent re-tested the first round of fixes and reported 13 new findings (N01 to N13), `docs/QA_REPORT.md` section 8. A development agent fixed them (commit "second-review fixes").
 - **Third review**: at the same time, another fresh review agent played the earlier build as a contest judge would, with real key presses and no test hooks. Its brief began (verbatim): "You are a strict, sceptical contest judge. Do not change any file ... Play it as a first-time judge would, with real key presses through Playwright ... Do NOT use any test hook". Findings T01 to T13 are in `docs/QA_REPORT.md` section 9.
 - A development agent then implemented the third review's findings (commit "nudges and scene skip, docked stuck card, curtain call, ...") and merged them with the second-review fixes. Its brief listed the findings in priority order and required a test for each logic change.
+- **Trailer** (Dec 22, about 11:00 UTC): the interface development agent wrote `tools/trailer.mjs`, which records `docs/trailer/` from the real game. The director wrote `docs/VOTE_PLAN.md`. No game code changed.
 
 ## What the entrant did
 Owns the entry, publishes the repository and the hosted build, and submits the entry form. The entrant wrote no production code.
