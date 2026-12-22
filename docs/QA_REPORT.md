@@ -182,3 +182,151 @@ Scored as a sceptical judge with ten minutes and a pile of other entries.
 | 8 | Redraw doors so they cannot be mistaken for plates (F14) | Faster reading of every door scene, most of all on phones |
 | 9 | Test `play.js` phase logic and report coverage for all of `src/` (F07); declare Playwright (F19) | Technical score holds up under a close look |
 | 10 | Save the scene in progress (F11), cap canvas pixels and stop redrawing when idle (F16), announce scene loads and toasts (F17) | Fewer lost takes, cooler phones, better screen-reader story |
+
+## 8. Second review (after fixes)
+
+**Date:** 2026-12-22
+**Reviewer:** a second independent AI review agent. It wrote none of the game and did not write sections 1 to 7. Nothing above this heading was changed, and no game file was edited. Scratch scripts and about 160 screenshots are in `tools/qa2/` (`tools/qa2/shots/`).
+
+### 8.1 Method and test results
+
+| What | Result |
+|---|---|
+| `npm test` | 265 tests, 44 suites, 265 pass, 0 fail, 0.7 s |
+| `npm run coverage` | 14 of 16 files measured: 100% lines, 97.95% branches, 99.67% functions. The report itself lists `src/ui/main.js` (375 lines) and `src/ui/play.js` (536 lines) as not loaded by any unit test |
+| `npm run e2e` | Passed: "20 scenes solved". It did not rewrite `docs/screenshots/` (file times unchanged) |
+| Browser | Headless Chromium through Playwright only, started with `node tools/serve.mjs 8792`. Firefox, Safari, real devices and real audio were not tested. Headless Chromium draws in software, so frame rates below are pessimistic |
+| Input | Real key presses, mouse clicks and touch emulation (taps and swipes). The `?test=1` hook was used to read state, and to jump to result cards for layout measurements in `resultfit.mjs` and `verify5.mjs` to `verify7.mjs` |
+| Console | No error, warning or failed request in any run |
+| Scene checks | `tools/design/check.mjs src/levels.js` for all 20 scenes (95 s) and `tools/design/minbeats.mjs`. Both match `docs/SCENES.md`: every stored solution solves, every par is the exhaustive minimum, every Act III scene is unsolvable without a flub when the tapes are locked, slack is 1 everywhere except a1s6 (0) and a2s1 (2) |
+
+**Disclosure about the blind play-through.** The brief asked for at least 8 scenes played without reading the stored solutions. Before playing I printed `src/levels.js` to the terminal, and the solution strings were in that output. I did not consult them while planning: each scene was planned from one screenshot of its first screen and its direction text. My lines differ from the stored ones in 15 of 20 scenes, which supports that, but the play-through was not strictly blind and should be read with that in mind.
+
+### 8.2 Verification of earlier findings
+
+Every finding whose Status says Fixed or Partly fixed (28 of 31) was re-checked. F02 is still open; F18 and F20 were accepted, not fixed.
+
+| ID | Verdict | How it was checked |
+|---|---|---|
+| F01 | Verified fixed | `docs/KNOWN_LIMITATIONS.md` exists with 12 items |
+| F03 | Verified as stated (partly fixed) | My 20 solves, all at par, total 217 player key presses |
+| F04 | Verified fixed (interface) | T and the button play the tapes alone and return to the same beat; G toggles the floor paths. Tried during the first card, straight after a move, at the stuck card (ignored, button disabled), during opening night (skips it), at the result card (ignored) and with the menu open (ignored). The take was never altered. `minbeats.mjs` shows one spare beat in all eight Act III scenes |
+| F05 | Verified fixed | 360x640, 740x360 and 320x568 with touch: the first card of a3s1, a3s4 and a3s8 lies inside the viewport with all of its text (scaled to 0.956 in landscape). The direction is two lines, a tap expands it, and it is shown in landscape |
+| F06 | Verified fixed, with a side effect (N02) | The first card was still up after 4 s. Right, Right, Down with no delay gave beat 3 with script `RRD` |
+| F07 | Verified fixed | Coverage output as in 8.1 |
+| F08 | Verified fixed | a1s1: H, wait for the stuck card, P. The card stays and the phase stays `stuck` |
+| F09 | Verified fixed | Clicks on the stage and on the overlay beside the stuck card and beside the result card changed nothing. A touch tap on the stage at the stuck card also did nothing |
+| F10 | Verified fixed | R then Z restored `RRDWWW`. In a1s2, P during Role B then Z restored `["RWLLW"], "RR"`. P, a move, Z, Z did not bring the old takes back, so nothing stale is resurrected |
+| F11 | Verified fixed | Reload in the middle of Role B of a1s2: the title says Continue, the scene opens on "Take 2 of 2", and a toast says "Rehearsal restored". Undo then walks back across the take boundary. Twelve saved-progress cases were loaded (tape scene, tape scripts that no longer match the scene, missing tapes, wrong lengths, bad characters, unknown id, complete takes): bad ones are ignored and the scene starts fresh, good ones restore, no errors |
+| F12 | Verified fixed | a3s1 shows "Take 1 of 1 + 1 on tape" and "Your steps 0 · Par 4" |
+| F13 | Not fixed in effect | No scene has `par: null`. All 20 of my first solves earned both ribbons. Par is the obvious line in every scene, so Brisk still carries no decision |
+| F14 | Verified fixed | Screenshots at 1280x800 and 360x640, and the scene-select thumbnails: doors are upright panels, plates are flat rings |
+| F15 | Verified fixed | 740x360, a3s8: row header ends at x=468, first cell starts at x=470; the tape badge sits on the avatar. Cells are 18x19 px with 13 beats |
+| F16 | Verified fixed as specified | 1280x800 at device pixel ratio 3: stage canvas 2554x979, 2.50 MP. Idle play screen: 9 draws a second; with reduced motion: 0. Resizing and toggling paths while idle repaint. Moving at ratio 3 is still about 22 frames a second in headless Chromium. The title screen is a separate problem (N04) |
+| F17 | Verified fixed | Loading a scene writes act, scene, title and direction to `#live`; the stuck card focuses Retake |
+| F19 | Verified fixed | `playwright` is in `devDependencies`; e2e left the screenshots alone |
+| F21 | Fixed only for reduced motion | Default: 5.4 s from the last key of a1s1 to the result card (the first review also measured 5.4 s), and 2.8 s from the end of a take to the next one being playable (was about 2 s; the word-count hold made it longer). With reduced motion: 2.9 s and 1.5 s |
+| F22 | Verified fixed | `parseLevel` validates `given`; a saved rehearsal whose first scripts differ from the scene's tapes is rejected in the browser |
+| F23 | Verified fixed | No "trunk" or "tape mark" in the credits or scene text |
+| F24 | Verified fixed | a3s1 leaves the choice of when to step in |
+| F25 | Verified fixed for Wait and Hold | During a first card Wait, Hold and Prev role are disabled. Undo and Retake still look enabled there (N08) |
+| F26 | Verified fixed | Esc during opening night of a2s3: the beat counter stayed at 1/13 for 4 s and carried on after Resume |
+| F27 | Verified fixed | Reset from inside a scene closes both dialogs and shows the title; 0 of 20 solved, one scene open |
+| F28 | Verified fixed | No page scroll on the title at 740x360, 360x640 or 320x568; Settings fits (193 px content in a 193 px box in landscape). At 2560x1440 the scene title is 37 px and HUD text 21 px |
+| F29 | Verified fixed | A version 99 save reads as fresh; unknown ids, `constructor` and `__proto__` are not counted |
+| F30 | Verified as stated (mostly fixed) | `DELTA` is still repeated in `src/ui/anim.js` |
+| F31 | Verified fixed | A key event with key "z" and code "KeyW" moved up; key "w" with code "KeyZ" undid |
+
+**Counts:** 24 verified fixed, 2 verified partly fixed as stated (F03, F30), 2 not fixed in effect (F13, F21), 0 regressed.
+
+### 8.3 New findings
+
+| ID | Severity | Area | What happens | How to reproduce | Suggested fix | Status |
+|---|---|---|---|---|---|---|
+| N01 | major | Layout | The result card is limited to the height of the stage and scrolls inside itself with no visible cue. When the stage is short, the buttons are cut off or hidden. At 1366x650 (a 1366x768 laptop with browser bars) the "Curtain call" button of the finale is cut in half and "Rehearse this scene again" is hidden; the same happens for a3s4. At 1280x620 and 1024x600 "Next scene" is hidden for every Act III scene. At 360x640 it is hidden for a3s4 and a3s8. Enter still works because the button has focus, but a mouse or touch player sees ribbons and no way on | `node tools/qa2/resultfit.mjs`; screenshot `tools/qa2/shots/result-1366x650-s19.png` and `v4-phone-result.png` | Let the result card overflow the stage (centre it on the viewport), or put the buttons above the ribbons, or shorten the Improv note; scroll the focused button into view | Open |
+| N02 | major | Input | The first card says "Press any key to begin". Space is a movement key (wait), so pressing Space to begin spends beat 1 on a wait. Every scene but one has a single spare beat, and a1s6 has none, so a player who starts scenes with Space loses the spare beat without being told. On a restored rehearsal the same card appears, and the key that lifts it is applied to the restored take: Z removes a beat, R clears the take | Title, Play, press Space on the card: HUD shows "Beat 2/7" and the script is `W`. Touch: two quick taps give the same | On the first card, let Space, Z, R and taps only lift the card. Keep the "arrow is played" behaviour for arrow keys only, or drop it | Open |
+| N03 | minor | Input | Movement keys pressed after the last beat of a take are applied to the next role and skip its take card. Tapping Space to run out the clock and tapping too often is enough. `docs/KNOWN_LIMITATIONS.md` mentions it, but the effect is larger than stated there | a1s3: Right x3, Down x2, then Space four times quickly. Role B is live with `WW` already played and no card was shown; Role B can then no longer reach its mark in this take | Ignore movement keys until the between-takes card is on screen, and let them only lift it | Open |
+| N04 | minor | Performance | The title screen is now the most expensive screen. It redraws a full-screen canvas 30 times a second plus the attract stage. Headless Chromium: 93% of one core at 1280x800 ratio 1; 12.6 frames a second at ratio 3 (17.4 with the attract stage hidden); 11 frames a second at 2560x1440, where the title canvas is 3.69 MP because the 2.5 MP cap never scales below ratio 1. Leaving and returning 40 times leaked nothing (heap 3.2 to 3.6 MB, 59 listeners throughout) and the replay kept running. Reduced motion draws one still and uses 7% | `node tools/qa2/verify5.mjs`, `verify6.mjs` | Draw the curtain once to a layer and animate only the lights; allow the backing scale to go below 1 | Open |
+| N05 | minor | Layout | At laptop heights the beat track takes the room. At 1366x650 the finale's stage is 270 px tall: tiles are about 25 px, the beat numbers on the tape paths are about 6 px and unreadable, and 400 px on each side of the map is empty | Screenshot `tools/qa2/shots/v7-play-1366.png` | Use the landscape layout (stage left, track right) whenever the height is under about 720 px | Open |
+| N06 | minor | Tape paths | Path stops are drawn on top of marks and under actors. In a3s1, a3s4 and a3s8 a numbered stop sits on the mark the tape should end on and partly hides the cross. In a3s7 the tape's last stop (beat 6) is under the player's own entrance and cannot be seen until the player moves | First screens of a3s1, a3s4, a3s7 (`tools/qa2/shots/start-12.png`, `zoom-15.png`, `start-18.png`) | Draw stops in a corner of the tile, and draw marks and stops above the entrance ring | Open |
+| N07 | minor | Scene text | a3s4 and a3s7 have fewer marks than roles (3 for 4, 2 for 3). Nothing says a role may finish off a mark, and a3s4's direction says both tapes "walk a step too far" although the upper tape has no mark and its final tile does not matter. I looked for a fourth mark under the path numbers before trusting the map | Open a3s4 | One clause in each direction: "the upper tape only needs to be late" and "the tape needs no mark" | Open |
+| N08 | cosmetic | HUD | Undo and Retake look enabled during a scene's first card, when there is nothing to undo or retake | Open any scene | Disable them in the `intro` phase unless a rehearsal was restored | Open |
+| N09 | cosmetic | Tape paths | Hiding the paths with G carries over to later scenes (until a reload), while the first card of every tape scene still says "the floor lines show where it goes" | G in a3s1, open a3s4 | Turn paths back on when a scene loads, or save the setting | Open |
+| N10 | cosmetic | Title | With all 20 scenes solved the title button says "Continue" and opens Act I Scene 1 | Finish the game, return to the title | Say "Play again" or open scene select | Open |
+| N11 | cosmetic | Wording | Act III is "Improv" on the scene-select screen and in the README and "Tapes" in `docs/SCENES.md` and `src/levels.js`. The credits say a person "tested it"; the known limitations say nobody has listened to the sound | Read the four files | Pick one name; make the credits match what was done | Open |
+| N12 | cosmetic | Beat track | In taped rows of four-role scenes the role letter chip is squeezed to about 8 px wide at 1366 px and below, and "ON TAPE" touches the first cell | `tools/qa2/shots/result-1366x650-s19.png` | Give the letter chip a fixed width | Open |
+| N13 | cosmetic | Stage | An actor standing directly above a door is partly covered by the door's lintel; in a3s3 The Rival's letter is hidden at the start | `tools/qa2/shots/start-14.png` | Draw actors after door frames of the row below, or shorten the lintel | Open |
+
+**Counts:** blocker 0, major 2, minor 5, cosmetic 6. F02 (no hosted URL; `README.md` and `SUBMISSION.md` still hold placeholders) remains the one thing that stops submission.
+
+**Checked and found sound:** undo of a retake or previous role never restored stale state after a further action; saved progress for tape scenes; corrupt and mismatched saves; reset; unlock all; pause in the menu; repaint after resize while paused and while idle with reduced motion; the pixel cap on the play screen at ratio 3; held arrow keys (no auto-repeat); the finale leading to the "Curtain call" credits. A tab switch could not be emulated and was not tested.
+
+### 8.4 Play-through and scene ratings
+
+All 20 scenes were played with real key presses from one screenshot each. I solved every scene on the first attempt and at par. That says the puzzles are fully readable from the screen and fair. It also says the directions hand over the idea in most scenes ("the crate can hold one plate for good; The Lead can hold the other only for a while"), so what is left for the player is counting beats. I never needed to experiment, and I was never stuck. A human player will miscount and retry; the estimates below are mine, not measurements.
+
+The one rule I had to infer and could not read anywhere: a door's state for a beat is decided by the plates at the start of that beat. I guessed it from a1s2 and relied on it in a1s6, a2s5 and all of Act III.
+
+| Scene | Presses | My attempts | Likely human attempts | Rating | One line |
+|---|---|---|---|---|---|
+| a1s1 Enter, Stage Left | 6 | 1 | 1 | 3 | Movement, the beat budget and Hold in one screen. Does its job |
+| a1s2 The Butler Holds the Door | 7 | 1 | 1 to 2 | 4 | The hook is now on the second screen, and leaving the plate for your own mark is a real second step |
+| a1s3 Upstage First | 11 | 1 | 1 to 2 | 3 | Sound, slight |
+| a1s4 As If It Were Open | 6 | 1 | 2 | 4 | Walking into a shut door on purpose is the game's best lesson; the hint says exactly what to do |
+| a1s5 Stage Door | 10 | 1 | 2 to 3 | 3 | Teaches the doorway rule; mostly counting |
+| a1s6 After You | 11 | 1 | 3 to 5 | 4 | Zero slack and a real order-of-moves problem (step off the inner plate as your other self enters the doorway). First scene that made me check my plan twice |
+| a2s1 Pass the Prop | 7 | 1 | 2 | 3 | Take 1 visibly parks the crate on a mark and you have to trust take 2 |
+| a2s2 The Doorstop | 15 | 1 | 2 to 3 | 4 | Clear goal, satisfying chain |
+| a2s3 Standing Room | 17 | 1 | 2 to 4 | 4 | A real decision (which plate gets the crate) and an exact 13-beat walk |
+| a2s4 Coat-tails | 12 | 1 | 2 to 4 | 4 | Tailgating; fair only because the hint states the order rule |
+| a2s5 Foot in the Door | 9 | 1 | 3 to 5 | 4 | Wedging a crate in a doorway for one beat is the surprise of Act II |
+| a2s6 The Prop Room | 21 | 1 | 3 to 6 | 4 | Three roles, each unlocking the next. Long waits inside takes |
+| a3s1 Stepping on a Line | 4 | 1 | 1 to 2 | 3 | Good introduction; the floor path with beat numbers makes it readable |
+| a3s2 New Blocking | 6 | 1 | 2 | 4 | One self bends the tape, the other holds its door |
+| a3s3 Double Duty | 13 | 1 | 3 to 5 | 5 | The tape pushes your crate onto the plate and the crate then blocks the tape onto its mark. The best scene in the game |
+| a3s4 A Comedy of Errors | 14 | 1 | 4 to 6 | 4 | One step fixes two tapes, then two tailgates in a row. Direction slightly misleading (N07) |
+| a3s5 Blink | 12 | 1 | 3 to 5 | 3 | On, off, on again. Counting more than insight |
+| a3s6 In the Way | 9 | 1 | 2 to 3 | 4 | The delayed tape opens your second door for you |
+| a3s7 Standing In | 14 | 1 | 2 to 3 | 4 | Parking the tape on the plate for good is clever and quick to see |
+| a3s8 Curtain Call | 13 | 1 | 4 to 6 | 4 | Four in a bow line on opening night. The Fool's take ends pushing the crate the wrong way into a shut door and has to be trusted |
+
+**Difficulty curve.** Act I ramps evenly and a1s6 is a proper act finale. Act II is steady, with a2s5 and a2s6 the high points. Act III now starts gently (a3s1, a3s2), peaks at a3s3 and a3s4, dips through a3s5 to a3s7 (one trick each, quick once seen) and ends on a finale of similar weight to a3s4. Act III is the peak in reasoning, which it was not before. It is not the peak in length: a2s6 is still the longest scene at 21 presses. The six scenes where the player records two roles restore the "cooperate with yourself" pleasure the first review missed.
+
+**Length.** 217 presses for a perfect run. Dead time is a larger share than play: about 5.4 s to each result card and 2.8 s per take change come to roughly 3 minutes over the game if nothing is skipped.
+
+### 8.5 Presentation
+
+| Question | Answer |
+|---|---|
+| Are doors unmistakable from plates? | Yes, at every size tested and in the thumbnails |
+| Is the title striking? | It is handsome and now shows the game. The attract stage is small: at 1280x800 the four actors are about 20 px tall inside a 520 px frame that is mostly empty, so the replay reads as a moving diagram more than a hook. It is larger and better in landscape |
+| 1280x800 | Clean. The stage for four-row scenes is small (39 px tiles in a3s4) |
+| 360x640 | Good: cards fit, direction expands, tape tools become icons. Result card clipped for four-role scenes (N01) |
+| 740x360 | Good: stage left, track and controls right; nothing overlaps |
+| 1366x650 and smaller laptops | The weakest size, and a common one: small stage (N05), clipped result card (N01) |
+| Low contrast or ugly | Nothing found. Minor: path stops over marks (N06), squeezed letter chips (N12), actor behind a lintel (N13) |
+
+### 8.6 Scores
+
+| Criterion | Weight | Score | Was | Reasons |
+|---|---|---|---|---|
+| Gameplay and fun | 40% | 7.0 | 6.0 | Up: the hook is on screen two, tape paths and preview turn Act III into reasoning, the player records two roles around the tapes, undo covers retakes. Held down by: still short, directions that give the idea away, ribbons that are automatic (F13), slow transitions in default mode (F21), and two input traps a new player can hit in the first minute (N02, N03) |
+| Creativity and originality | 30% | 7.5 | 7.5 | Same concept, so the same score. Recording beside yourself is familiar; the flub rule and locked tapes are the fresh part, and a3s3, a3s6 and a3s7 now show uses of it I have not seen elsewhere |
+| Polish and presentation | 20% | 8.0 | 8.0 | Up: doors, cards, phone layouts, title replay. Down by the same amount: the result card, the reward moment, is clipped on common laptop sizes and on phones in the last act (N01), and the stage is small there (N05). Sound is still unheard by anyone |
+| Technical execution | 10% | 9.0 | 8.5 | Phase logic is now DOM-free and tested, coverage is reported honestly, `given` is validated in the core, saves survived every bad input, no leaks. Held down by two untested DOM files and the title screen's cost |
+| **Weighted total** | | **7.55** | 7.1 | 0.4 x 7.0 + 0.3 x 7.5 + 0.2 x 8.0 + 0.1 x 9.0 = 7.55 |
+
+**Ready to submit?** Not yet. There is no hosted build and no URL (F02), which the rules require. N01 and N02 should be fixed first as well: each is small, and each can be hit by a judge in the first ten minutes. With those three done it is ready.
+
+**Chance of winning.** I have no data on the field, so this is a judgement. On the judged 70% it should land in the top tenth of AI-built entries: it has a real design idea, proof of its puzzles, and the full set of required documents. On the public 30% it is weaker: turn-based, quiet for the first scene, no music, and a title replay too small to sell the idea. With one prize, I put its chance at roughly 5 to 10%: a contender that needs most stronger-looking entries to be shallower than they look.
+
+### 8.7 Recommendations in priority order
+
+| # | Change | Expected effect |
+|---|---|---|
+| 1 | Publish the build and put the URL in `README.md` and `SUBMISSION.md` (F02) | Without it the entry cannot be judged |
+| 2 | Stop the result card being clipped (N01) and use the side-by-side layout under about 720 px of height (N05) | Polish up by about half a point; removes the one layout fault a judge on a laptop is likely to see |
+| 3 | Make Space, Z, R and taps on a first card only lift it, and ignore movement keys until the between-takes card is showing (N02, N03) | Removes unexplained lost beats in the first minute; gameplay up slightly |
+| 4 | Cut the waits in default mode: result card within about 3 s of the last key, take change within about 1.2 s (F21) | About 2 minutes less dead time over the game; better for judges with ten minutes |
+| 5 | Have a person listen to the sound and play once on a real phone and in Firefox or Safari; enlarge the attract stage so the actors are at least twice the size | Covers the three things nobody has verified, and improves the first impression that the public vote depends on |
+| 6 | Give Brisk a real meaning or remove it (F13); fix path stops over marks (N06) and the a3s4 and a3s7 wording (N07) | Small gains in replay value and clarity |
