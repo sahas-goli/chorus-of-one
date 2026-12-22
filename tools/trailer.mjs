@@ -12,15 +12,16 @@
  * Scenes are picked by what they contain, never by name, so the trailer follows src/levels.js
  * as it changes. The captions and the black "cut" between shots are elements this script adds
  * to the page; they are not part of the game. Nothing is installed: Playwright is loaded the
- * way tests/e2e/smoke.mjs loads it, and the encode is skipped with a message when ffmpeg is
- * missing.
+ * way tests/e2e/smoke.mjs loads it. ffmpeg and ffprobe are looked up on PATH (or taken from
+ * the FFMPEG and FFPROBE environment variables), and the encode is skipped with a message
+ * when they are missing.
  */
 import { spawn, spawnSync, execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
@@ -30,8 +31,29 @@ const MP4 = join(OUT, 'chorus-of-one-trailer.mp4');
 const GIF = join(OUT, 'chorus-of-one.gif');
 const SIZE = { width: 1280, height: 720 };
 const KEYS = { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight', W: 'Space' };
-const FFMPEG = existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : null;
-const FFPROBE = existsSync('/usr/bin/ffprobe') ? '/usr/bin/ffprobe' : null;
+/**
+ * Finds a program: the path in the environment variable when one is set (FFMPEG, FFPROBE),
+ * otherwise the first match on PATH, with the Windows extensions tried too. Null when it is
+ * not there.
+ */
+function findTool(name, override) {
+  if (override) return existsSync(override) ? override : null;
+  const extensions = process.platform === 'win32' ? (process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';') : [''];
+  for (const dir of (process.env.PATH || '').split(delimiter)) {
+    if (!dir) continue;
+    for (const extension of ['', ...extensions]) {
+      const candidate = join(dir, name + extension);
+      try {
+        if (statSync(candidate).isFile()) return candidate;
+      } catch {
+        /* not here */
+      }
+    }
+  }
+  return null;
+}
+const FFMPEG = findTool('ffmpeg', process.env.FFMPEG);
+const FFPROBE = findTool('ffprobe', process.env.FFPROBE);
 const MP4_LIMIT = 6 * 1024 * 1024;
 const GIF_LIMIT = 3 * 1024 * 1024;
 /** Milliseconds between key presses: slow enough to follow, quick enough for 30 seconds. */
@@ -230,7 +252,7 @@ async function record(workDir) {
       await waitPhase('play');
     });
     mark('props');
-    await caption('Hand yourself a crate.');
+    await caption('A crate holds a plate down for you.');
     await pause(600);
     await press(lastScript.slice(skip), 400);
     assert.equal((await state()).status, 'solved', 'the crate-and-door scene is solved by its stored solution');
@@ -346,7 +368,7 @@ async function main() {
     const at = (name) => trailerTime(marks[name], marks, hidden).toFixed(1);
     shots.slice(0, -1).forEach((name, i) => console.log(`  ${name.padEnd(7)} ${at(name).padStart(5)} to ${at(shots[i + 1])}`));
     if (!FFMPEG || !FFPROBE) {
-      console.log('ffmpeg was not found at /usr/bin/ffmpeg, so no mp4 or gif was written. Install ffmpeg and run this again.');
+      console.log('ffmpeg and ffprobe were not found on PATH, so no mp4 or gif was written. Install ffmpeg, or set the FFMPEG and FFPROBE environment variables to the two programs, and run this again.');
       return;
     }
     mkdirSync(OUT, { recursive: true });

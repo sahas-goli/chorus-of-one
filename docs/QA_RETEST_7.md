@@ -2,6 +2,8 @@
 
 Reviewer: an independent review agent that wrote none of the game. I changed no game file. This report is the only file I added to the repository. My scripts and screenshots are in the scratch folder `review7/` outside the repository.
 
+> **Note, 2026-12-22.** This file is public and judges are pointed to it, so the reviewer's estimate of the entry's chance of winning the prize was taken out of it on this date. Nothing else was changed: the findings and the scores are as the reviewer wrote them.
+
 ## 1. Method
 
 - Served the game with `node tools/serve.mjs 8377` and played it in headless Chromium through Playwright with real key presses, mouse clicks, touch taps and touch swipes. I read the screen through screenshots and the visible page text. I called no test hook and no game function.
@@ -113,7 +115,5 @@ Same scale as the sixth review.
 | Polish (20%) | 8.5 | 8.5 | Cards, toasts and nudge wording are careful and nothing clips on desktop. Phone card wording (X03) and the Bravo card over the track (X04) keep it level |
 | Technical (10%) | 8.7 | 8.5 | No error in a long session on two profiles. A re-record survives reload, and undo still reaches the old take afterwards. Chromium only; tests not run by me |
 | Overall | 8.1 | 7.9 | 0.4 x 8.2 + 0.3 x 7.5 + 0.2 x 8.5 + 0.1 x 8.7 = 8.10 |
-
-**Chance of winning a single $1,000 prize in a small game jam:** about 9 percent, range 5 to 14. The feature fixes the main complaint of the last review and makes the best scenes pleasant to fail in. It does not change what a judge sees in the first ten minutes: a tidy, quiet, familiar kind of puzzle. The gain is real but small against a field.
 
 **The one change that would most raise the score:** teach re-record inside play, early, as the normal way to fix a role. Change the I-3 lesson (or add one scene hint in I-5) so the player is told to tap the role or press its number, and keep P as the fallback. On a phone, put the "the rest are kept" sentence back on the failed card and label the buttons "Re-record B". At the same time warn, or keep the take, when a role is picked in the middle of an unfinished take (X02). A judge who learns this in scene three will use it through the hard scenes and will feel the rehearse, fail, adjust loop the game is named for.

@@ -3,7 +3,7 @@
 Entry for the PWR Global Build Challenge, Season 1 (game jam). Rules: https://pwr.build/challenge/rules
 
 ## 1. Pitch
-You are the only actor in a theatre company, and tonight's play has four roles. Rehearse each role in its own take. Every earlier take replays beside you, beat for beat, so you share the stage with yourself. Hold a door for the person you were a minute ago. Get every role onto its mark by the time the curtain falls.
+You are the only actor in a theatre company, and tonight's play has four roles. Rehearse each role in its own take. Every earlier take replays beside you, beat for beat, so you share the stage with yourself. Hold a door for the person you were a minute ago. Have an actor standing on every mark by the time the curtain falls.
 
 ## 2. Who it is for
 Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first session, 30 to 45 minutes for the first 20 scenes; the four harder scenes of section 13 are not timed). It must be playable by a judge in a browser with no install, on keyboard or touch.
@@ -164,7 +164,7 @@ createSession(level) -> Session
 - With a rehearsal saved, the title button reads "Continue" and opens that scene, and the scene list marks it "In rehearsal" (R06). "Prev role" shows "clears A's take" on the button (R07).
 
 ## 13. Changes after the fourth review, scenes (2026-12-22, run 4)
-- Four harder scenes: a2s7 "Hold, Please" and a2s8 "Top Billing" close Act II, a3s8 "The Unwitting Stagehand" and a3s9 "In Order of Appearance" come before the finale, which is now a3s10 (section 5). 24 scenes, 300 player key presses in a perfect run, 40 ribbons. No rule changed.
+- Four harder scenes: a2s7 "Hold, Please" and a2s8 "Top Billing" close Act II, a3s8 "The Unwitting Stagehand" and a3s9 "In Order of Appearance" come before the finale, which is now a3s10 (section 5). 24 scenes, 300 player moves in a perfect run (520 key presses with the waits, 507 when Hold ends each take; see section 16), 40 ribbons. No rule changed.
 - a3s8 has two endings of different cost, so it is the second tape scene with a par and a Brisk ribbon (section 4.6).
 - Saved progress is version 2. A version 1 save has its entry for the old a3s8 (Curtain Call) read as a3s10; the four new scenes read as not yet played.
 - Play time is not re-measured: the new scenes have not been played blind (see `docs/KNOWN_LIMITATIONS.md`).
@@ -180,3 +180,13 @@ createSession(level) -> Session
 - A nudge can be hidden, and a solved or re-rehearsed scene opens without the nudges asked for earlier (section 4.7, W07). The nudges of a2s7 allow for its second par solution (W03), and no nudge calls a role "lower-numbered" or "higher-numbered" (W06).
 - The rule about who can follow whom through a closing door is stated in section 4.3 and in the hint of a2s4; a replaying role that walks into a shut door is named on screen with the door (W09).
 - The result card is placed clear of the actors (section 6, W08). The live region is updated on every beat and on undo (W10). Phone Scenes page: the mute button scrolls with the page, act headings and scene numbers stay on one line (W11).
+
+## 16. Changes after the outside code review (2026-12-22)
+- Scene select: the first scene of each act is open from the start. Inside an act a scene opens when the one before it is solved or skipped, as before. The title screen has a link, "Jump to Act III: locked tapes", to the first scene with a tape, shown until that scene is solved; "Play" and "Continue" still go to the earliest open scene that is not solved. A player who opens any scene but the very first before solving anything gets the rules in two sentences on that scene's first card. No scene id or order changed, so saved progress stays at version 2.
+- A door is heard and announced when it opens or shuts on stage (section 4.3: a door is open while its plate is pressed or its doorway is occupied), not when its plate changes. A plate let go under an occupied doorway is announced as "the door is held open from the doorway".
+- While the solved scene is being shown, N, X and 1 to 4 skip to the result card like every other game key. On the result card they do nothing, and a nudge can no longer be asked for in a solved take, so nothing about nudges is written back to the save of a solved scene. On a scene's first card they lift the card.
+- H and T are covered by the 0.1 s guard after the card between takes is lifted (section 6). R on that card only takes the card down: a take that was set aside for a re-recording and has just come back is not cleared from behind the card.
+- A rehearsal that was left after a take's last beat and before the next role's card is restored on the next role's card.
+- "Prev role" is disabled while the tapes are being watched. A flub line names the role that really stood in the way when three or more roles are on stage. The finale keeps drawing until the last piece of confetti has left the picture.
+- a1s6 has a hint: "A door that is open when a beat starts stays open for that beat. So one role can step off the plate on the very beat the other steps into the doorway." Its map, beats, par and solution are unchanged.
+- Counting: a perfect run is 300 moves. With every wait pressed it is 520 key presses, and 507 when Hold is used for the waits that end a take. Three scenes (a3s4, a3s7, a3s8) have more roles than marks, so the goal is stated as "an actor on every mark", not "every role on its mark".

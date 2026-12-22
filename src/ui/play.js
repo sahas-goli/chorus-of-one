@@ -94,9 +94,12 @@ export class PlayScreen {
       if (button) this.command('hide-nudge', event.detail > 0 ? 'pointer' : 'keyboard');
     });
     const direction = $('scene-direction');
-    direction.addEventListener('click', () => {
+    direction.addEventListener('click', (event) => {
       const open = direction.getAttribute('aria-expanded') !== 'true';
       direction.setAttribute('aria-expanded', String(open));
+      // As with the buttons: a mouse or touch click must not leave the focus here, or Space
+      // and Enter would go to this control and no longer wait a beat or lift a card.
+      if (event.detail > 0) direction.blur();
     });
     if (globalThis.ResizeObserver) {
       new ResizeObserver(() => {
@@ -170,9 +173,22 @@ export class PlayScreen {
       nudges: nudgesOf(this.def),
       help: this.getHelp(index),
       isTouch: () => this.inputKind === 'touch',
+      primer: this.primerFor(index),
     });
     this.buildHud();
     this.flow.start();
+  }
+
+  /**
+   * The rules in two sentences, for the first card of a scene that a player opens before
+   * having solved anything: the first scene of Act II or III, reached from the title's
+   * "Jump to Act III" or from the Scenes page. The first scene of the game teaches the same
+   * through its own hint, so it gets no such line.
+   */
+  primerFor(index) {
+    if (index === 0 || this.levels.some((_, i) => this.isSolved(i))) return '';
+    const move = this.inputKind === 'touch' ? 'Swipe to move, tap to wait' : 'Arrow keys move, Space waits';
+    return `New here? ${move}; a take lasts a fixed number of beats. The scene works when every mark (a cross on the floor) has an actor on it as the curtain falls.`;
   }
 
   /** Leaves the screen: stops timers so nothing fires after the player has gone. */
@@ -706,7 +722,8 @@ export class PlayScreen {
     $('btn-prev').disabled = !hud.canPrev;
     const prevTitle = hud.canPrev
       ? `Back to Role ${hud.prevLetter} (P): clears its take and the one in hand so you can record them again. Undo straight after brings them back. To change one role and keep the rest, pick it in the role list.`
-      : hud.amending !== null ? 'Previous role (P): finish this take first, or undo at its first beat to keep the old one'
+      : hud.preview ? 'Previous role (P): not while the tapes are being watched'
+        : hud.amending !== null ? 'Previous role (P): finish this take first, or undo at its first beat to keep the old one'
         : hud.taped ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P): there is no earlier role yet';
     $('btn-prev').title = prevTitle;
     // The button says on its face what it costs, since a touch screen shows no tooltip.

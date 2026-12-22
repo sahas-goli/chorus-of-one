@@ -85,7 +85,7 @@ describe('scene list', () => {
     assert.ok(scenes.slice(0, 11).every(({ level }) => level.roles <= 2));
   });
 
-  test('a perfect run asks for three hundred key presses', () => {
+  test('a perfect run asks for three hundred moves (waits not counted: see tests/outside-review.test.js)', () => {
     const total = LEVELS.reduce((sum, def) => sum + playerSteps(def), 0);
     assert.ok(total >= 300, `only ${total}`);
   });

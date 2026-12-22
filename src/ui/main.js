@@ -7,7 +7,7 @@ import { attachKeyboard } from './input.js';
 import { ICONS, rosette } from './icons.js';
 import { Attract } from './attract.js';
 import { ribbonKinds } from './flow.js';
-import { ACTS, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
+import { ACTS, actStarts, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
 import { PlayScreen } from './play.js';
 import { FinaleRenderer, TitleRenderer, drawThumbnail } from './render.js';
 import { createStore, defaultSave, progressSummary, recordSkip, recordSolve, setHelp, setProgress } from './storage.js';
@@ -127,8 +127,15 @@ function boot({ defs, levels }) {
   if (!attract) $('attract').hidden = true;
   let lastTitleDraw = -Infinity;
 
+  // The first scene of each act is open from the start; inside an act scenes open in order.
+  const starts = actStarts(levels);
+  const openScenes = () => unlockedFlags(ids, save.solved, save.settings.unlockAll, save.skipped, starts);
+  const nextScene = () => nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped, starts);
+  // The first scene with a tape: where the title's "Jump to Act III" leads.
+  const tapeIndex = levels.findIndex((level) => level.given.length > 0);
+
   /** The scene with a saved rehearsal, or -1. */
-  const rehearsing = () => resumeIndex(ids, save.progress, unlockedFlags(ids, save.solved, save.settings.unlockAll, save.skipped));
+  const rehearsing = () => resumeIndex(ids, save.progress, openScenes());
 
   function show(name, options = {}) {
     if (screen === 'play' && name !== 'play') play.leave();
@@ -141,6 +148,8 @@ function boot({ defs, levels }) {
       const begun = done > 0 || Object.keys(save.skipped).length > 0;
       // A rehearsal in progress comes first, even when every scene is solved.
       $('btn-play').textContent = rehearsing() >= 0 ? 'Continue' : !begun ? 'Play' : done === ids.length ? 'Play again' : 'Continue';
+      // The way straight to the tapes is offered until its scene has been solved.
+      $('title-jump').hidden = tapeIndex <= 0 || Boolean(save.solved[ids[tapeIndex]]);
       $('btn-play').focus({ preventScroll: true });
     } else if (name === 'select') {
       buildSelect();
@@ -177,8 +186,8 @@ function boot({ defs, levels }) {
   };
 
   function buildSelect() {
-    const open = unlockedFlags(ids, save.solved, save.settings.unlockAll, save.skipped);
-    const current = nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped);
+    const open = openScenes();
+    const current = nextScene();
     const resume = rehearsing();
     const summary = progressSummary(save, levels);
     $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved${summary.skipped ? ` · ${summary.skipped} skipped` : ''} · ${summary.ribbons} of ${summary.ribbonTotal} ribbons`;
@@ -202,6 +211,7 @@ function boot({ defs, levels }) {
           card.disabled = true;
           card.classList.add('locked');
           card.setAttribute('aria-label', `Scene ${number}, locked. Solve or skip the scene before it to open this one.`);
+          card.title = 'Solve or skip the scene before it to open this one';
           card.innerHTML = `<span class="thumb thumb-locked">${ICONS.lock}</span><span class="card-no">Scene ${number}</span><span class="card-title">Locked</span>`;
         } else {
           const tapes = level.given.length;
@@ -239,7 +249,12 @@ function boot({ defs, levels }) {
   $('btn-play').addEventListener('click', () => {
     audio.play('ui');
     const resume = rehearsing();
-    show('play', { index: resume >= 0 ? resume : nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped), act: true });
+    show('play', { index: resume >= 0 ? resume : nextScene(), act: true });
+  });
+  $('btn-jump').addEventListener('click', () => {
+    if (tapeIndex < 0) return;
+    audio.play('ui');
+    show('play', { index: tapeIndex, act: true });
   });
   $('btn-scenes').addEventListener('click', () => {
     audio.play('ui');
@@ -388,7 +403,9 @@ function boot({ defs, levels }) {
       if (finale.startedAt === null) finale.startedAt = now;
       const moment = finaleMoment(now - finale.startedAt, cast, still);
       const resized = finaleRenderer.resize();
-      if (resized || !finale.done || !finale.drawn || (!still && moment.applause > 0)) {
+      // Drawn until the applause has died down and the last piece of confetti has fallen
+      // out of the picture, however tall the stage is.
+      if (resized || !finale.done || !finale.drawn || (!still && (moment.applause > 0 || finaleRenderer.falling))) {
         finaleRenderer.draw(moment, now, still);
         finale.drawn = true;
       }

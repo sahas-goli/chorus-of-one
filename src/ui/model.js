@@ -119,26 +119,39 @@ export function beatTrackModel({ roles, beats, liveRole, recorded, live = '', ev
 }
 
 /**
- * Which scenes are open: the first one, any solved or skipped one, and the one after a
- * solved or skipped one.
+ * The scenes that are open from the start: the first scene of each act. Inside an act the
+ * scenes still open one after another. A player with a few minutes can so go straight to
+ * Act III, where the tapes are, without the Settings switch that unlocks everything.
+ * @param {{act?: number}[]} levels scenes in play order
+ * @returns {number[]} indices, in play order
+ */
+export function actStarts(levels) {
+  return groupByAct(levels).map((group) => group.scenes[0].index);
+}
+
+/**
+ * Which scenes are open: the ones open from the start (`starts`; the very first scene when
+ * none are named), any solved or skipped one, and the one after a solved or skipped one.
  * @param {string[]} ids scene ids in play order
  * @param {Record<string, unknown>} solved map of solved scene ids
  * @param {boolean} [unlockAll]
  * @param {Record<string, unknown>} [skipped] scenes the player skipped without solving
+ * @param {number[]} [starts] indices of the scenes that are open from the start (see actStarts)
  * @returns {boolean[]}
  */
-export function unlockedFlags(ids, solved, unlockAll = false, skipped = {}) {
+export function unlockedFlags(ids, solved, unlockAll = false, skipped = {}, starts = [0]) {
   const passed = (id) => Boolean(solved[id]) || Boolean(skipped[id]);
-  return ids.map((id, index) => unlockAll || index === 0 || passed(id) || passed(ids[index - 1]));
+  return ids.map((id, index) => unlockAll || starts.includes(index) || passed(id) || passed(ids[index - 1]));
 }
 
 /**
  * The scene "Play" should open: the first open scene that is neither solved nor skipped;
  * failing that the first skipped scene (it is still waiting to be solved); and the first
- * scene when everything is solved.
+ * scene when everything is solved. Scenes are tried in play order, so an act that is open
+ * from the start (`starts`) never comes before an unsolved scene of an earlier act.
  */
-export function nextSceneIndex(ids, solved, unlockAll = false, skipped = {}) {
-  const open = unlockedFlags(ids, solved, unlockAll, skipped);
+export function nextSceneIndex(ids, solved, unlockAll = false, skipped = {}, starts = [0]) {
+  const open = unlockedFlags(ids, solved, unlockAll, skipped, starts);
   const fresh = ids.findIndex((id, i) => open[i] && !solved[id] && !skipped[id]);
   if (fresh >= 0) return fresh;
   const owed = ids.findIndex((id, i) => open[i] && !solved[id]);

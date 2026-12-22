@@ -3,6 +3,8 @@
 **Date:** 2026-12-22
 **Reviewer:** an independent AI review agent that wrote none of the game's code, scenes or tests. Nothing in the game was changed during this review. The only files added are this report and scratch scripts in `tools/qa/`.
 
+> **Note, 2026-12-22.** This report is public and judges are pointed to it, so the reviewer's estimate of the entry's chance of winning the prize was taken out of sections 6 and 8.6 on this date. Nothing else was changed: the findings and the scores are as the reviewer wrote them. Sections 10 to 12 are developer responses, written by development agents.
+
 ## 1. Scope and method
 
 | What | How | Result |
@@ -170,7 +172,7 @@ Scored as a sceptical judge with ten minutes and a pile of other entries.
 | Technical execution | 10% | 8.5 | Pure deterministic core at 100% coverage, a solver that proves pars and proves Act III needs a flub, zero dependencies, zero console noise, robust storage. Marks down for an untested 783-line play controller where every bug I found lives, coverage reported for the core only, and an undeclared test dependency |
 | **Weighted total** | | **7.1** | 0.4 x 6.0 + 0.3 x 7.5 + 0.2 x 8.0 + 0.1 x 8.5 = 7.10 |
 
-**Against other AI-built jam entries.** Typical entries are platformers, roguelikes and arcade games with particle effects. This one will rank above most of them on craft, coherence and the documentation the rules ask for, and it is one of the few likely to have a design idea of its own. It will lose to them on first impression: a turn-based grid puzzle with a slow tutorial does not show well in a ten-second clip, and a public vote (30%) rewards exactly that. My estimate is upper quarter of the field on judged score, and middle of the field on public vote unless the first minute is made more striking. It is a contender for the prize, not the favourite.
+**Against other AI-built jam entries.** Typical entries are platformers, roguelikes and arcade games with particle effects. This one will rank above most of them on craft, coherence and the documentation the rules ask for, and it is one of the few likely to have a design idea of its own. It will lose to them on first impression: a turn-based grid puzzle with a slow tutorial does not show well in a ten-second clip, and a public vote (30%) rewards exactly that.
 
 **Single change that would most raise the score.** Make the first minute show the trick. Today the player meets a second self only in the third scene and the flub only in the thirteenth. Put a ten-second attract replay of a four-role scene (a3s6's opening night) behind the title, and move a two-role scene to position two. That lifts first impressions for both judges and voters at almost no risk.
 
@@ -324,8 +326,6 @@ The one rule I had to infer and could not read anywhere: a door's state for a be
 
 **Ready to submit?** Not yet. There is no hosted build and no URL (F02), which the rules require. N01 and N02 should be fixed first as well: each is small, and each can be hit by a judge in the first ten minutes. With those three done it is ready.
 
-**Chance of winning.** I have no data on the field, so this is a judgement. On the judged 70% it should land in the top tenth of AI-built entries: it has a real design idea, proof of its puzzles, and the full set of required documents. On the public 30% it is weaker: turn-based, quiet for the first scene, no music, and a title replay too small to sell the idea. With one prize, I put its chance at roughly 5 to 10%: a contender that needs most stronger-looking entries to be shallower than they look.
-
 ### 8.7 Recommendations in priority order
 
 | # | Change | Expected effect |
@@ -426,5 +426,53 @@ Also changed: W05 of the sixth review, in part. The beat badges on a tape's path
 Not done, or not checked:
 - No person has played this build. Everything above was driven by unit tests and by Playwright in headless Chromium only.
 - Nothing here was checked in Firefox or Safari or on a real phone, and nobody has listened to the sound.
-- The trailer in `docs/trailer/` was not recorded again; it shows the build before this pass.
+- When this section was written the trailer in `docs/trailer/` had not been recorded again. Note, 2026-12-22, later the same day: the screenshots and the trailer were regenerated after this pass, and again after the pass in section 12.
 - The scores in the seventh review are the reviewer's, for the build it played. They have not been given again for this build.
+
+## 12. Responses to the outside code review, 2026-12-22
+
+The outside review was a code review: Gemini (Google) read the whole folder, code and texts, without a browser and without sound. A second agent then checked each finding against the modules and reproduced the bugs. The review itself is not a file in this repository. This section was written by the development agent that made the changes; none of it has been re-tested by a review agent. After this pass `npm test` runs 425 tests, `npm run coverage` reports 99.93 percent of lines for the files it can load, and `npm run e2e` solves all 24 scenes. The game still has 24 scenes. No map, stored solution or par changed, no scene id or order changed, and saved progress stays at version 2: `src/levels.js` differs only in a new hint for a1s6.
+
+### A. Public claims and private data
+
+| Item | Status | What was done | Covered by |
+|---|---|---|---|
+| A1 Who directed the work | fixed | `docs/PLAN.md` said a person directs and tests, and the credits page said the entrant directs the project. Every file now says the same thing: AI agents did the directing, the building and the testing so far, working for the entrant, who owns the entry and its repository, and no person has yet played the game or heard its sound. `README.md`, `SUBMISSION.md`, `docs/PLAN.md`, `docs/AGENT_LOG.md`, `docs/KNOWN_LIMITATIONS.md`, `index.html` (credits) | Read through; searched for "directs", "directed", "a person", "entrant" |
+| A2 Private path in a tool | fixed | `tools/qa/lib.mjs` wrote its screenshots to a path inside a private working folder. The default is now a `chorus-qa` folder in the system's temporary directory (`QA_OUT` still overrides it). The folder was searched for other private paths, user names and email addresses: none found. `LICENSE` carries the entrant's name, as a licence does | Search of the whole folder |
+| A3 Estimates of the chance of winning | removed | The second, fourth, fifth, sixth and seventh reviews each had a paragraph with the reviewer's estimate of the chance of winning the prize, and the first review had two sentences of the same kind in section 6. They were taken out of `docs/QA_REPORT.md` (sections 6 and 8.6) and of `docs/QA_RETEST_4.md` to `docs/QA_RETEST_7.md`, and each file has a dated note at the top that says so. Scores and findings were not touched | Search for "chance", "percent", "prize" |
+| A4 Links and stale lines | fixed | The README's QA row and its agent table name all seven reviews, `docs/QA_RETEST_7.md` included. `SUBMISSION.md` links all five review files and says seven reviews. The line in section 11 that said the trailer had not been recorded again has a dated correction. Sections 3, 5 and 6 of this file already carried a dated note that they describe the 18-scene build; those notes were checked and left as they are | Read through |
+| A5 Text claims | fixed | "Get every role onto its mark" was false for a3s4, a3s7 and a3s8, which have more roles than marks: the README, the entry text and the PRD now say "an actor standing on every mark", and the help page adds that a few late scenes have more roles than marks. The README's "any game key" lifts a card was false: the sentence now says which keys lift which card, and N, X and 1 to 4 were made to lift a scene's first card like the other game keys. The trailer caption over the crate scene (a2s6, where the last role pushes the crate alone) was "Hand yourself a crate." and is now "A crate holds a plate down for you." "300 key presses" counted moves only: the documents now say 300 moves, 520 key presses with every wait, 507 when Hold is used for the waits that end a take | `tests/outside-review.test.js` "A5" (two tests: the three numbers, and the three scenes with a spare role); browser test (N, X and 1 lift the first card) |
+
+### B. Bugs
+
+| Item | Status | What was done | Covered by |
+|---|---|---|---|
+| B1 Focus left on the stage direction | fixed | A mouse or touch click on the stage direction no longer keeps the focus there, so Space still waits a beat and Enter still lifts a card afterwards. A keyboard user who tabs to it and presses Enter keeps the focus, as on any button. `src/ui/play.js` | Browser test "B1": click the direction, press Space, the beat advances |
+| B2 N, X and 1 to 4 on opening night | fixed | They skip the opening-night sequence like every other game key. On the result card they do nothing. A nudge can no longer be asked for in a take that is solved, so the nudge count is not written back to the save of a solved scene. `src/ui/flow.js` | `tests/outside-review.test.js` "B2" (eight tests) |
+| B3 Door heard closing while held open | fixed | Sound and announcement came from the simulation's `door` event, which reports the plate, not the door. They now come from the doors as they stand on stage (`doorChanges` in `src/ui/flow.js`): open while the plate is pressed or the doorway is occupied. A plate let go under an occupied doorway makes the plate sound and is announced as "the plate is let go, and the door is held open from the doorway"; the closing is heard and announced on the beat the doorway is left. In a1s5 that is beat 2 (held) and beat 5 (shuts); the review named beats 2 and 6. A door that is already held open no longer plays the opening sound again when its plate is pressed (a1s6, beats 4 and 7). The simulation and its events are unchanged | `tests/outside-review.test.js` "B3" (three tests, one of them a1s5 beat by beat through the flow); `tests/ui-flow.test.js` "bumps, flubs and doors" |
+| B4 H right after the card is lifted | fixed | H and T are now covered by the same tenth-of-a-second guard as the movement keys after the card between takes is lifted, so a second press on the heels of the lifting one cannot hold the whole take and count a failed curtain. `src/ui/flow.js` | `tests/outside-review.test.js` "B4" (four tests) |
+| B5 Confetti stops in mid-air | fixed | The finale was drawn until the applause ended, 8.1 s in. It is now drawn until the last piece has left the picture, whatever the height of the stage. `src/ui/render.js`, `src/ui/main.js` | `tests/ui-render.test.js` "B5" at 720, 1000 and 1400 px high |
+| B5 R on the take card | fixed | R on the card between takes only takes the card down, as it does on a scene's first card, so a take that was set aside for a re-recording and has just come back is not cleared from behind the card. R before the card is up still retakes the take that has just ended, and R in play is a retake as before | `tests/outside-review.test.js` "B5" (two tests) |
+| B5 Flub line names the wrong role | fixed | With three roles on stage the line could name a role that stepped onto the tile later in the same beat. It now names the role that stood there when the blocked role moved: roles act in role order, so earlier roles are taken where the beat left them and later ones where it found them (`blockingRole` in `src/ui/flow.js`) | `tests/outside-review.test.js` "B5" (two tests) |
+| B5 Leaving during Hold | fixed | A rehearsal that is left after a take's last beat and before the next role's card used to come back on the finished role's card. It now comes back on the next role's card; Undo at the first beat still leads back into the finished take | `tests/ui-flow.test.js` "B5 (outside review)" |
+| B5 Prev role during Watch tapes | fixed | The button is disabled while the tapes are being watched, and its tooltip says why | `tests/outside-review.test.js` "B5" |
+| B6 Fixed ffmpeg path | fixed | `tools/trailer.mjs` looks for `ffmpeg` and `ffprobe` on `PATH` (with the Windows extensions) and takes the `FFMPEG` and `FFPROBE` environment variables first. Run here on Linux only; not run on Windows | `npm run trailer` on Linux |
+
+### C. Scenes
+
+| Item | Status | What was done | Covered by |
+|---|---|---|---|
+| C1 a1s6 needs two things to happen on one beat | hint added | The review was right: an exhaustive search finds no solution in which one role does not step off a plate on the very beat the other steps into the doorway, and nothing earlier needs that. The scene has a hint now: "A door that is open when a beat starts stays open for that beat. So one role can step off the plate on the very beat the other steps into the doorway." Map, beats, par and solution are unchanged. `tools/design/draft.mjs`, `src/levels.js`, `docs/SCENES.md` | `tests/outside-review.test.js` "C1" (three tests, the exhaustive search among them) |
+| C2 The tapes start at scene 15 of 24 | answered without a new scene | The first scene of each act is open from the start (inside an act the scenes still open one at a time), the title screen has a line "Short of time? Jump to Act III: locked tapes" that opens the first tape scene, and the Scenes page says where the tapes are. A player who opens a later act before solving anything gets the rules in two sentences on that scene's first card. The README has a paragraph for a judge with five minutes. A short tape scene late in Act I was the other option; it was not taken, because it would have moved scene ids (a save migration), needed a new searched solution, and put a locked role in front of players who have just learned to re-record roles. `src/ui/model.js` (`actStarts`), `src/ui/main.js`, `src/ui/play.js`, `src/ui/flow.js`, `index.html`, `styles.css` | `tests/outside-review.test.js` "C2" (six tests); browser test (which scenes are open, the jump, the first card) |
+
+### Not acted on
+- "The Bravo card after a resize" and "the trailer is stale": the second agent found both wrong.
+- One musical voice per role with full harmony on opening night, and a more theatrical finale: not done. Nobody has listened to the sound yet, so changing it unheard was judged the larger risk.
+
+### Not done, or not checked
+- No person has played this build or heard its sound. Everything above was driven by unit tests and by Playwright in headless Chromium only. Nothing was checked in Firefox or Safari or on a real phone.
+- The jump to Act III is new and no reviewer has tried it. A player who starts there has two sentences of rules and a hint; whether that is enough has not been tested with anyone.
+- "Play" on the title goes to the earliest open scene that is not solved, so after a look at Act III it leads back to Act I.
+- The door announcement names one change per colour per beat; with two doors of one colour, one shutting and one held, only the closing is announced.
+- The trailer script's lookup of ffmpeg was run on Linux only.
+- The screenshots in `docs/screenshots/` and the trailer in `docs/trailer/` were regenerated after this pass.

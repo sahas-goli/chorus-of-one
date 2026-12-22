@@ -1,6 +1,6 @@
 # Chorus of One
 
-A stage puzzle for the browser. You are the only actor in the company, and the play has four roles. Rehearse each role in its own take; your earlier takes replay beside you, beat for beat. Hold a door for the person you were a minute ago, and get every role onto its mark before the curtain falls.
+A stage puzzle for the browser. You are the only actor in the company, and the play has four roles. Rehearse each role in its own take; your earlier takes replay beside you, beat for beat. Hold a door for the person you were a minute ago, and have an actor standing on every mark when the curtain falls.
 
 In Act III the rest of the cast has already recorded their parts and gone home. Their tapes can't be re-recorded, but you can get in their way.
 
@@ -11,6 +11,8 @@ In Act III the rest of the cast has already recorded their parts and gone home. 
 A 30-second silent trailer is in `docs/trailer/` (`npm run trailer` records it again from the real game).
 
 Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 1.
+
+**Five minutes to look at it?** The part that is this game's own is Act III: roles that are already on tape, which you cannot re-record and can only get in the way of. The first scene of each act is open from the start, and the title screen has a link, "Jump to Act III: locked tapes", that opens the first tape scene. Acts I and II teach the takes, plates, doors and crates that Act III builds on, so the first two scenes of Act I are worth a minute first.
 
 ## Play
 - Hosted build: https://sahas-goli.github.io/chorus-of-one/
@@ -31,14 +33,14 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 | Go back a role (clears that role's take; undo restores it) | P | Prev role button |
 | Ask for a nudge (offered after two failed curtains) | N | Nudge button |
 | Hide a nudge | X | Hide button on the nudge |
-| Lift a card (an act's title, a scene's first card, the card between takes) | Enter or Space | Tap |
+| Lift a card (an act's title, a scene's first card, the card between takes) | Enter or Space (see below for the other keys) | Tap |
 | Continue from the result card | Enter | Next scene button |
 | Watch the tapes / show their paths | T / G | Buttons |
 | Menu / mute | Esc / M | Buttons |
 
-The press that lifts a card is never played as a move, so a card can be lifted with any game key without spending a beat. Acts II and III open with a short title card.
+The press that lifts a card is never played as a move, so lifting a card never spends a beat. Enter, Space or a tap lift every card. An act's title card and a scene's first card are also lifted by any other game key in the table above (Esc and M keep their own meaning). The card between takes is different: besides Enter, Space and a tap, only H, T, G and a deliberate arrow or WASD press lift it, and Z, R, P and 1 to 4 keep their usual meaning there (R only lifts the card once it is up). Acts II and III open with a short title card.
 
-Settings include sound, reduced motion, reset progress and "unlock all scenes" (for judges short of time).
+The first scene of each act is open from the start; inside an act, a scene opens when the one before it is solved or skipped. Settings include sound, reduced motion, reset progress and "unlock all scenes" (for judges short of time).
 
 ## What is in the game
 - 24 scenes in three acts of 6, 8 and 10: Rehearsal (takes, marks, plates and doors), Props (crates, up to three door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record). The last two scenes of Props and the two before the finale of Tapes are the hard ones: three roles to record, and the first plan that comes to mind does not work.
@@ -50,7 +52,7 @@ Settings include sound, reduced motion, reset progress and "unlock all scenes" (
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.
 
 ## How it was built
-All production code in this repository was written by AI coding agents. The concept, requirements and task briefs also came from an agent (the main session below). The entrant owns the entry and manages the repository.
+All production code in this repository was written by AI coding agents. The concept, requirements and task briefs also came from an agent (the main session below). AI agents did the directing, the building and the testing so far, working for the entrant, who owns the entry and its repository. No person has yet played the game or heard its sound.
 
 | Role | Agent | What it did |
 |---|---|---|
@@ -58,7 +60,8 @@ All production code in this repository was written by AI coding agents. The conc
 | Development: core | Claude Code subagent | `src/core/`, `tools/solver.mjs`, `tools/search.mjs`, unit tests |
 | Development: interface | Claude Code subagent | `index.html`, `styles.css`, `src/ui/`, browser smoke test |
 | Development: scenes | Claude Code subagent | `src/levels.js`, `docs/SCENES.md`, scene tests |
-| Independent review and QA | A separate Claude Code agent that wrote none of the code and only saw the finished repository | `docs/QA_REPORT.md` |
+| Independent review and QA | Seven reviews, each by a fresh Claude Code agent that wrote none of the code and was given only the finished repository | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` to `docs/QA_RETEST_7.md` |
+| Outside code review | Gemini (Google) read the code and the texts without running the game; a second agent checked each finding against the code | Answered in section 12 of `docs/QA_REPORT.md` |
 
 ## Required documents
 | Item | Where |
@@ -67,7 +70,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Development plan | `docs/PLAN.md` |
 | Automated tests | `tests/` (unit and scene tests), `tests/e2e/smoke.mjs` (browser) |
 | Coverage report | `docs/coverage/` |
-| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md` (fourth and fifth reviews, each with the developer response), `docs/QA_RETEST_6.md` (sixth review: blind play of the four newest scenes; the developer response to its findings W01 to W12 is section 10 of `docs/QA_REPORT.md`) |
+| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md` (fourth and fifth reviews, each with the developer response), `docs/QA_RETEST_6.md` (sixth review: blind play of the four newest scenes; the developer response to its findings W01 to W12 is section 10 of `docs/QA_REPORT.md`), `docs/QA_RETEST_7.md` (seventh review: blind play with the re-record feature; the developer response to its findings X01 to X10 is section 11 of `docs/QA_REPORT.md`). Section 12 of `docs/QA_REPORT.md` answers an outside code review. All seven reviews were made by AI agents; the reviewers' estimates of the entry's chance of winning have been taken out of these files, and nothing else in them was changed |
 | Which agent did what | `docs/AGENT_LOG.md` |
 | Playable build | This folder is the build: open `index.html` through any static server |
 | Build and run instructions | This file |

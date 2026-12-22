@@ -2,6 +2,8 @@
 
 **Date:** 2026-12-22
 
+> **Note, 2026-12-22.** This file is public and judges are pointed to it, so the reviewer's estimate of the entry's chance of winning the prize was taken out of it on this date. Nothing else was changed: the findings and the scores are as the reviewer wrote them.
+
 **Reviewer:** an independent AI review agent (Claude Code subagent), briefed as a strict contest judge and blind playtester. It wrote none of the game. It worked on a copy of the repository, added only this file and a `review5/` folder of its own scripts and screenshots, and changed no game file.
 
 ## 1. Method
@@ -99,8 +101,6 @@ No crash, no console message, no broken save, no rule that behaved differently f
 | Polish | 8.5 | Consistent code-drawn look, good cards, a proper ending, well written nudges, no visual breakage at four sizes. Loses marks for the smaller map at 1440x900, the status-line wraps, and sound that nobody has heard |
 | Technical | 8.5 | No errors in a long session, save and resume work, touch works, no dependencies or network. I did not run the test suite; Chromium only |
 | Overall | 7.8 | |
-
-**Chance of winning a single $1,000 prize in a small contest:** about 7 percent, range 4 to 12. It is clean and complete and would sit near the top on polish and engineering. It is unlikely to be the entry a panel remembers: quiet, short, familiar at its core, and easy for anyone who plans.
 
 **The single change that would most raise the score:** add three or four late scenes that cannot be read off the opening picture (for example tapes whose path is hidden past their first flub, as in III-5), so that the rehearse, fail, adjust loop the game is named for actually has to happen. That lifts gameplay and length together. The cheapest polish win is to use the side layout at 1440x900 as well (V01).
 

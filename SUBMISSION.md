@@ -7,7 +7,7 @@ Form: https://pwr.build/challenge/enter (rules: https://pwr.build/challenge/rule
 **One line:** A stage puzzle where you play every role yourself, one take at a time, beside replays of your earlier takes.
 
 **Description (about 120 words):**
-You are the only actor in the company, and the play has four roles. Rehearse each role in its own take; every earlier take replays beside you, beat for beat. Hold a door for the person you were a minute ago, hand yourself a crate, and get every role onto its mark before the curtain falls. Then watch opening night: the whole scene, all of you at once. In the last act the rest of the cast has already recorded their parts and gone home. You can't re-record their tapes, but you can get in their way, and a role that is blocked stumbles and carries on from where it stands. Turn-based, keyboard or touch, in the browser, with drawn-in-code graphics and synthesized sound.
+You are the only actor in the company, and the play has four roles. Rehearse each role in its own take; every earlier take replays beside you, beat for beat. Hold a door for the person you were a minute ago, hand yourself a crate, and have an actor standing on every mark when the curtain falls. Then watch opening night: the whole scene, all of you at once. In the last act the rest of the cast has already recorded their parts and gone home. You can't re-record their tapes, but you can get in their way, and a role that is blocked stumbles and carries on from where it stands. Turn-based, keyboard or touch, in the browser, with drawn-in-code graphics and synthesized sound.
 
 **Repository:** https://github.com/sahas-goli/chorus-of-one
 **Playable build:** https://sahas-goli.github.io/chorus-of-one/
@@ -20,13 +20,15 @@ You are the only actor in the company, and the play has four roles. Rehearse eac
 | Development plan | https://github.com/sahas-goli/chorus-of-one/blob/main/docs/PLAN.md |
 | Automated tests | https://github.com/sahas-goli/chorus-of-one/tree/main/tests |
 | Code coverage report | https://github.com/sahas-goli/chorus-of-one/tree/main/docs/coverage |
-| Independent AI QA findings | https://github.com/sahas-goli/chorus-of-one/blob/main/docs/QA_REPORT.md |
+| Independent AI QA findings | Reviews 1 to 3 and the developer responses: https://github.com/sahas-goli/chorus-of-one/blob/main/docs/QA_REPORT.md <br> Review 4: https://github.com/sahas-goli/chorus-of-one/blob/main/docs/QA_RETEST_4.md <br> Review 5: https://github.com/sahas-goli/chorus-of-one/blob/main/docs/QA_RETEST_5.md <br> Review 6: https://github.com/sahas-goli/chorus-of-one/blob/main/docs/QA_RETEST_6.md <br> Review 7: https://github.com/sahas-goli/chorus-of-one/blob/main/docs/QA_RETEST_7.md |
 | Playable build | https://sahas-goli.github.io/chorus-of-one/ |
 | Build and run instructions | https://github.com/sahas-goli/chorus-of-one/blob/main/README.md |
 | Known limitations | https://github.com/sahas-goli/chorus-of-one/blob/main/docs/KNOWN_LIMITATIONS.md |
 
 **Development agent or tool:** Claude Code (Anthropic), main session plus three development subagents (core, interface, scenes).
 
-**Review or QA agent or tool:** A separate Claude Code agent that wrote none of the code and reviewed the finished repository. Its report is `docs/QA_REPORT.md`.
+**Review or QA agent or tool:** Seven independent reviews, each by a fresh Claude Code agent that wrote none of the code and was given only the finished repository. Reviews 1 to 3 are in `docs/QA_REPORT.md`, reviews 4 to 7 in `docs/QA_RETEST_4.md` to `docs/QA_RETEST_7.md`. An outside code review by Gemini (Google), which read the code and texts without running the game, is answered in section 12 of `docs/QA_REPORT.md`.
+
+**Who directed and tested:** AI agents did the directing, the building and the testing so far, working for the entrant, who owns the entry and its repository. No person has yet played the game or heard its sound.
 
 **Human-authored production code:** none.

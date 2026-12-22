@@ -118,6 +118,7 @@ export const LEVELS = [
     act: 1,
     title: 'After You',
     direction: 'One plate out here, one plate in there, two marks inside. Somebody holds the door from each side.',
+    hint: 'A door that is open when a beat starts stays open for that beat. So one role can step off the plate on the very beat the other steps into the doorway.',
     nudge: 'The Lead holds the outside plate first, so The Rival is the first one in. Once inside, The Rival stands on the inside plate to let The Lead through.',
     nudge2: 'The Lead has no beat to spare: two steps to the outside plate, then straight back and in. The Rival leaves the inside plate for the lower mark only as The Lead steps into the doorway.',
     beats: 8,

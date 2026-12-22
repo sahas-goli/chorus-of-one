@@ -1,8 +1,8 @@
 # Scenes
 
-The 24 scenes in `src/levels.js`, in play order (acts of 6, 8 and 10). `src/levels.js` is generated: edit `tools/design/draft.mjs` and run `node tools/design/build.mjs`, which assigns ids from position, searches each scene exhaustively and stores the fewest-step solution as `solution` and its count as `par` (or `par: null`; see "Ribbons and par"). Everything below is re-checked by `tests/levels.test.js`.
+The 24 scenes in `src/levels.js`, in play order (acts of 6, 8 and 10). The first scene of each act (a1s1, a2s1, a3s1) is open from the start; inside an act a scene opens when the one before it is solved or skipped. `src/levels.js` is generated: edit `tools/design/draft.mjs` and run `node tools/design/build.mjs`, which assigns ids from position, searches each scene exhaustively and stores the fewest-step solution as `solution` and its count as `par` (or `par: null`; see "Ribbons and par"). Everything below is re-checked by `tests/levels.test.js`.
 
-Columns: **Player** is the non-wait key presses in the par solution, tapes excluded (300 in total; it was 217 before the four scenes of the last pass, and 157 at first). **Slack** is the stored beat count minus the fewest beats at which the scene is still solvable. **Endings** is the number of distinct solved final layouts found by exhaustive search (tapes locked in Act III). Sizes include the border wall. Roles are The Lead (1), The Rival (2), The Fool (3) and The Queen (4).
+Columns: **Player** is the non-wait key presses (moves) in the par solution, tapes excluded (300 in total; it was 217 before the four scenes of the last pass, and 157 at first). With the waits the stored solutions come to 520 key presses, or 507 when Hold is used for the waits that end a take. **Slack** is the stored beat count minus the fewest beats at which the scene is still solvable. **Endings** is the number of distinct solved final layouts found by exhaustive search (tapes locked in Act III). Sizes include the border wall. Roles are The Lead (1), The Rival (2), The Fool (3) and The Queen (4).
 
 ## Act I: Rehearsal
 
@@ -13,7 +13,7 @@ Columns: **Player** is the non-wait key presses in the par solution, tapes exclu
 | a1s3 | Upstage First | 2 | 7 (1) | 11 | 11 | 8x5 | 1 | Take 1 has to plan for take 2: two marks in a dead end, so the first one in takes the far one. |
 | a1s4 | As If It Were Open | 2 | 5 (1) | 6 | 6 | 10x4 | 1 | The Lead needs a door only The Rival can open: record walking into it shut. A Rival who walks over the plate without holding fails. |
 | a1s5 | Stage Door | 2 | 8 (1) | 10 | 10 | 9x5 | 1 | New. Introduces the doorway rule on its own: two doors back to back, one holder for both plates, so the walker has to wait inside the first doorway while the holder changes plates. |
-| a1s6 | After You | 2 | 8 (0) | 11 | 11 | 8x5 | 2 | Act finale: hold from outside, then be held for from inside. Unsolvable without the inner plate. |
+| a1s6 | After You | 2 | 8 (0) | 11 | 11 | 8x5 | 2 | Act finale: hold from outside, then be held for from inside. Unsolvable without the inner plate. With no beat to spare, every solution has one role step off a plate on the very beat the other steps into the doorway (checked by exhaustive search in `tests/outside-review.test.js`); the scene's hint says that this works (added after the outside code review, 2026-12-22). |
 
 ## Act II: Props
 

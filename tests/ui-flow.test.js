@@ -325,8 +325,18 @@ describe('playing a take', () => {
     assert.ok(host.sounds.includes('doorOpen'));
     assert.ok(host.sounds.includes('echoStep'));
     assert.ok(host.announced.some((text) => /blue circle door opens/.test(text)));
+    // B3 (outside review): The Rival lets the plate go on the beat The Lead steps into the
+    // doorway. The door is held open from the doorway: no closing sound, no "closes".
     play(flow, 'L');
+    assert.ok(!host.sounds.includes('doorClose'), 'a door that is held open is not heard closing');
+    assert.match(host.announced.at(-1), /blue circle plate is let go, and the door is held open/);
+    assert.ok(!host.announced.some((text) => /door closes/.test(text)));
+    // It shuts on the beat the doorway is left, and that is when it is heard and announced.
+    const plates = host.sounds.filter((name) => name === 'plate').length;
+    play(flow, 'W');
     assert.ok(host.sounds.includes('doorClose'));
+    assert.equal(host.sounds.filter((name) => name === 'plate').length, plates, 'no plate changed on that beat');
+    assert.match(host.announced.at(-1), /blue circle door closes/);
   });
 
   test('a crate push is heard', () => {
@@ -1117,9 +1127,33 @@ describe('F11: saving and restoring a rehearsal', () => {
     assert.equal(stuck.flow.phase, 'stuck');
     stuck.clock.advance(1000);
     assert.equal(stuck.host.cardKind, 'stuck');
+  });
+
+  test('B5 (outside review): a rehearsal left after a take\'s last beat opens on the next role\'s card', () => {
+    // Leaving while Hold plays out saves the finished take as the live one. The scene used
+    // to come back on that role's "Take 1" card and only then change takes.
     const between = setup(DOOR, { saved: { recorded: [], live: 'RRRRW' } });
+    assert.equal(between.flow.restored, true);
+    assert.equal(between.host.cardInfo.role, 1);
+    assert.equal(between.host.cardInfo.takeNo, 2);
     between.flow.command('continue');
-    assert.equal(between.flow.phase, 'interlude');
+    assert.equal(between.flow.phase, 'play');
+    assert.equal(between.flow.session.liveRole, 1);
+    assert.deepEqual(between.flow.session.recorded, ['RRRRW']);
+    // Undo at the first beat still leads back into the finished take.
+    between.flow.command('undo');
+    assert.equal(between.flow.session.liveRole, 0);
+    assert.equal(between.flow.session.live, 'RRRR');
+    // The same after a re-recorded take that was left at its curtain: play goes on to the
+    // role that has no take yet, and Undo leads back into the re-recorded one.
+    const amended = setup(TRIO, { saved: { recorded: ['RRWW', 'RWWW'], live: 'RRWW', amend: 1 } });
+    assert.equal(amended.host.cardInfo.role, 2);
+    amended.flow.command('continue');
+    assert.deepEqual(amended.flow.session.recorded, ['RRWW', 'RRWW']);
+    assert.equal(amended.flow.session.amending, null);
+    amended.flow.command('undo');
+    assert.equal(amended.flow.session.amending, 1);
+    assert.equal(amended.flow.session.live, 'RRW');
   });
 });
 

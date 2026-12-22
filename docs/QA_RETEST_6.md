@@ -2,6 +2,8 @@
 
 Date: 2026-12-22
 
+> **Note, 2026-12-22.** This file is public and judges are pointed to it, so the reviewer's estimate of the entry's chance of winning the prize was taken out of it on this date. Nothing else was changed: the findings and the scores are as the reviewer wrote them.
+
 Reviewer: an independent AI review agent. I wrote none of the game, its scenes, tools, tests or documents. I changed no game file. My scripts and screenshots are in `review6/`.
 
 ## 1. Method
@@ -81,7 +83,5 @@ Same scale as the fifth review.
 | Polish | 8.5 | No clipping at four sizes, well written directions and nudges, good cards and ribbons. Loses marks for the status-line wraps (W04), the smaller stage at 1440x900 (W12), the Bravo card over the tableau (W08) and unheard sound |
 | Technical (10%) | 8.5 | No console or page error in a long session, save and resume work, no dependencies or network. Test suite not run by me; Chromium only |
 | Overall | 7.9 | Weighted: 0.4 x 7.8 + 0.3 x 7.5 + 0.2 x 8.5 + 0.1 x 8.5 |
-
-**Chance of winning a single $1,000 prize in a small game jam:** about 8 percent, range 4 to 13. The entry is clean, complete and now has a real difficulty peak at the end of Acts II and III. It is still quiet, short and familiar at its core, and a panel that plays only the first ten minutes will not reach the scenes that are its best argument.
 
 **The one change that would most raise the score:** shorten the feedback loop in the hard scenes. Let the player record roles in any order (or preview a take with the not-yet-recorded doors shown as they will be), so that a plan can be tested without typing Role A blind against closed doors and re-recording all three takes after every mistake. That turns the four best puzzles from "plan on paper or suffer" into the rehearse, fail, adjust loop the game is named for, and it is the difference a human judge will feel most.

@@ -1,8 +1,10 @@
 // QA scratch helpers (not part of the game).
 import { loadPlaywright } from './pw.mjs';
 import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 export const BASE = 'http://localhost:8791/index.html';
-export const OUT = process.env.QA_OUT || '/tmp/claude-0/-home-user-prize-hunt-notes/a4475349-6790-53ad-905a-70670f0339d5/scratchpad/qa';
+export const OUT = process.env.QA_OUT || join(tmpdir(), 'chorus-qa');
 mkdirSync(OUT, { recursive: true });
 export const KEYS = { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight', W: 'Space' };
 export async function open(opts = {}, url = BASE) {

@@ -269,6 +269,28 @@ describe('stage renderer', () => {
     phone.draw(finaleMoment(3600, 4), 3600, false);
   });
 
+  test('B5 (outside review): the finale reports confetti in the air until the last piece has fallen, on a tall stage too', () => {
+    // The loop in main.js used to stop drawing when the applause ended, 8.1 s in. On a
+    // stage taller than about 460 px some pieces were still falling then and froze.
+    for (const [w, h] of [[1280, 720], [1280, 1000], [900, 1400]]) {
+      const tall = new FinaleRenderer(stubCanvas(w, h));
+      tall.resize();
+      assert.equal(tall.draw(finaleMoment(0, 4), 0, false), false, 'none before the bows');
+      assert.equal(tall.draw(finaleMoment(3200, 4), 3200, false), true, 'falling once the bows begin');
+      let landed = null;
+      for (let t = 3200; t <= 30000 && landed === null; t += 100) {
+        if (!tall.draw(finaleMoment(t, 4), t, false)) landed = t;
+      }
+      assert.ok(landed !== null, `${w}x${h}: every piece leaves the picture in the end`);
+      assert.equal(tall.falling, false);
+      if (h >= 1000) assert.ok(landed > 8100, `${w}x${h}: pieces are still falling when the applause ends (${landed} ms)`);
+      assert.equal(tall.draw(finaleMoment(landed + 5000, 4), landed + 5000, false), false, 'and none comes back');
+    }
+    const still = new FinaleRenderer(stubCanvas(1280, 1000));
+    still.resize();
+    assert.equal(still.draw(finaleMoment(4000, 4, true), 4000, true), false, 'no confetti with reduced motion');
+  });
+
   test('icons are inline SVG and rosettes show earned or not', () => {
     for (const icon of Object.values(ICONS)) assert.match(icon, /^<svg class="icon"/);
     assert.match(rosette('clean', true), /rosette-clean earned/);

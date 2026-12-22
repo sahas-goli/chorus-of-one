@@ -512,8 +512,35 @@ async function main() {
     await page.click('#btn-scenes');
     await page.waitForSelector('#screen-select:not([hidden]) .scene-card');
     assert.equal(await page.locator('.scene-card').count(), LEVELS.length, 'every scene has a card');
-    assert.equal(await page.locator('.scene-card:not([disabled])').count(), 1, 'only the first scene is open at the start');
+    const acts = new Set(LEVELS.map((def) => def.act)).size;
+    assert.equal(await page.locator('.scene-card:not([disabled])').count(), acts, 'the first scene of each act is open at the start, and nothing else');
+    for (const act of new Set(LEVELS.map((def) => def.act))) {
+      const index = LEVELS.findIndex((def) => def.act === act);
+      assert.ok(await page.locator(`.scene-card[data-index="${index}"]`).isEnabled(), `the first scene of act ${act} is open`);
+      if (LEVELS[index + 1]?.act === act) assert.ok(await page.locator(`.scene-card[data-index="${index + 1}"]`).isDisabled(), `the second scene of act ${act} is not`);
+    }
     await page.click('#screen-select [data-nav="title"]');
+
+    /* ---------------- the title's way straight to the tapes ---------------- */
+    assert.match(await page.locator('#btn-jump').textContent(), /Jump to Act III: locked tapes/);
+    await page.click('#btn-jump');
+    await page.waitForSelector('#screen-play:not([hidden])');
+    const jumped = await state(page);
+    assert.equal(jumped.sceneId, tapes.id, 'the jump opens the first scene with a tape');
+    assert.equal(jumped.actUp, true, 'behind its act card');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.card-take');
+    assert.match(await page.locator('.card-take').textContent(), /New here\? Arrow keys move, Space waits/, 'a player who has solved nothing gets the rules in short on the first card');
+    await page.waitForTimeout(450);
+    await shot(page, 'jump-to-tapes');
+    {
+      const card = await page.locator('.card-take').boundingBox();
+      assert.ok(card.y >= 0 && card.y + card.height <= 800 && card.x >= 0 && card.x + card.width <= 1280, 'the longer first card still fits the window');
+    }
+    assert.equal(await page.evaluate(() => window.__chorus.save().progress), null, 'looking at the scene saves nothing');
+    await page.reload();
+    await page.waitForSelector('#screen-title:not([hidden])');
+    assert.ok(await page.locator('#btn-jump').isVisible(), 'the jump stays on the title until that scene is solved');
 
     /* ---------------- first scene by key presses ---------------- */
     await page.click('#btn-play');
@@ -534,7 +561,7 @@ async function main() {
     assert.equal((await state(page)).phase, 'play');
     assert.equal((await state(page)).beat, 0, 'N02: Space on the first card does not spend a beat');
     // V03: so does every other game key, the movement keys included.
-    for (const key of ['z', 'r', 'p', 'h', 't', 'g', 'Enter', 'ArrowUp', 'ArrowRight', 'w', 'd']) {
+    for (const key of ['z', 'r', 'p', 'h', 't', 'g', 'n', 'x', '1', 'Enter', 'ArrowUp', 'ArrowRight', 'w', 'd']) {
       await open(page, first);
       await page.keyboard.press(key);
       const lifted = await state(page);
@@ -556,6 +583,17 @@ async function main() {
     // A mouse click on the stage must not spend a beat.
     await page.click('#stage', { position: { x: 30, y: 30 } });
     assert.equal((await state(page)).beat, 3, 'a mouse click is not a wait');
+
+    // B1 (outside review): a click on the stage direction must not keep the focus, or Space
+    // would go to that control and stop waiting a beat.
+    await page.click('#scene-direction');
+    assert.equal(await page.locator('#scene-direction').getAttribute('aria-expanded'), 'true');
+    assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'scene-direction', 'the focus does not stay on the stage direction');
+    await page.keyboard.press('Space');
+    assert.equal((await state(page)).beat, 4, 'Space still waits a beat after the stage direction was clicked');
+    await page.keyboard.press('z');
+    assert.equal((await state(page)).beat, 3);
+    await page.click('#scene-direction');
 
     // F10: a retake can be taken back.
     await page.keyboard.press('r');
@@ -645,7 +683,7 @@ async function main() {
     assert.equal(await page.locator('.scene-card.skipped').count(), 1, 'the scene list shows the skipped scene');
     assert.equal(await page.locator('.scene-card.solved').count(), 0);
     assert.match(await page.locator('.scene-card.skipped').getAttribute('aria-label'), /Skipped, not solved yet/);
-    assert.equal(await page.locator('.scene-card:not([disabled])').count(), 2, 'skipping opened exactly one more scene');
+    assert.equal(await page.locator('.scene-card:not([disabled])').count(), acts + 1, 'skipping opened exactly one more scene');
     assert.match(await page.locator('#select-progress').textContent(), /0 of \d+ scenes solved · 1 skipped/);
     await page.waitForTimeout(200);
     await shot(page, 'scene-select-skipped');

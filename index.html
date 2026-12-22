@@ -29,6 +29,7 @@
           <button id="btn-settings" class="btn" type="button">Settings</button>
           <button id="btn-credits" class="btn" type="button">Credits</button>
         </nav>
+        <p id="title-jump" class="title-jump">Short of time? <span class="jump-more">The unusual part is the tapes. </span><button id="btn-jump" class="link-btn" type="button" title="Opens the first scene of Act III. Acts I and II teach the takes, plates, doors and crates it builds on.">Jump to Act III: locked tapes</button></p>
       </div>
       <div id="attract" class="attract" aria-hidden="true">
         <canvas id="attract-canvas" class="attract-canvas"></canvas>
@@ -42,6 +43,7 @@
         <div>
           <h2 id="select-heading">Scenes</h2>
           <p id="select-progress" class="page-sub"></p>
+          <p class="page-sub page-note">Each act's first scene is open from the start. The locked tapes are in Act III.</p>
         </div>
       </header>
       <div id="select-acts" class="acts"></div>
@@ -117,7 +119,7 @@
         <h3>Chorus of One</h3>
         <p>A puzzle game about sharing the stage with yourself, made for the PWR Global Build Challenge, Season 1.</p>
         <dl class="credit-list">
-          <div><dt>Code</dt><dd>All of the code (rules, interface, scenes, tools and tests) was written by AI coding agents. The entrant directs the project and owns the entry and its repository. Testing was done by automated tests and by independent AI review agents in a headless browser.</dd></div>
+          <div><dt>Code</dt><dd>All of the code (rules, interface, scenes, tools and tests) was written by AI coding agents. AI agents also did the directing and the testing so far (automated tests, and independent AI review agents in a headless browser), working for the entrant, who owns the entry and its repository. No person has yet played it.</dd></div>
           <div><dt>Pictures</dt><dd>No third-party assets. Every picture is drawn by the game's own code on a canvas, or with CSS and inline SVG written for it.</dd></div>
           <div><dt>Sound</dt><dd>Synthesized in your browser as you play. There are no audio files. No person has listened to it yet.</dd></div>
           <div><dt>Type</dt><dd>Your device's own fonts. Nothing is downloaded.</dd></div>
@@ -126,7 +128,8 @@
         <h3>How to play</h3>
         <ul class="howto">
           <li>Each take, you play one role for a fixed number of beats. Earlier roles replay beside you, beat for beat.</li>
-          <li>The scene works when every mark (the cross on the floor) has an actor on it as the curtain falls.</li>
+          <li>The scene works when every mark (the cross on the floor) has an actor on it as the curtain falls. A few late scenes have more roles than marks.</li>
+          <li>The first scene of each act is open from the start. Inside an act, a scene opens when the one before it is solved or skipped.</li>
           <li>Plates open doors of the same colour and symbol while someone, or a crate, stands on them.</li>
           <li>Block an earlier self and it <em>flubs</em>: it stays put, then carries on with its script from there. Your own blocked move is free while part of the cast is still to come, and a flub once everyone is on stage. The Clean ribbon wants an opening night with no flubs.</li>
           <li>In the third act some roles are already on tape. You cannot re-record them, only get in their way. Watch tapes plays them alone.</li>

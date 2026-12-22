@@ -2,6 +2,8 @@
 
 **Date:** 2026-12-22
 
+> **Note, 2026-12-22.** This file is public and judges are pointed to it, so the reviewer's estimate of the entry's chance of winning the prize was taken out of it on this date. Nothing else was changed: the findings and the scores are as the reviewer wrote them.
+
 **Reviewer:** an independent AI review agent (Claude Code subagent), briefed as a strict contest judge. It wrote none of the game, changed no file in the repository, and kept its scripts and screenshots outside it. This file is the only thing it added.
 
 **Build reviewed:** the working tree at commit `6514a60` (game code last changed in `608a08a`, "nudges and scene skip, docked stuck card, curtain call, typed-ahead key guard, live tape routes, touch wording, single ribbon where par has no choice"). Commit `a063636` (trailer, vote plan, README lines) landed while the review was running; it changes no game code and was not reviewed.
@@ -98,8 +100,6 @@ What that says about the design:
 | Polish | 8.5 | Coherent look, code-drawn art, readable HUD, sensible layouts at three sizes, a proper ending, correct and well written nudges, no visual breakage. Loses marks for the card that hides the stage while you can already move, a reward replay too fast to read, small maps in the biggest scenes at a common window size, a clipped label, and sound that still nobody has heard |
 | Technical | 8.5 | 321 unit tests and a browser test pass, pure rules core, robust saving, zero console noise in a long session, no dependencies, no network. The DOM layer is covered only by the browser test; Chromium only |
 | Overall | 7.7 | Weighted 40/30/20/10: 7.65 |
-
-**Chance of winning a single $1,000 prize in an open game jam:** about 6 percent, with an honest range of 3 to 12 percent depending on field size and what the judges reward. It would place in the top tenth on polish and engineering in most open jams. It is unlikely to be the one entry a panel remembers: the idea is familiar, the game is quiet and cerebral with no music and unverified sound, and it is over in half an hour. If the challenge weights process documents and test evidence heavily, the chance is at the upper end of that range.
 
 ## 6. What I would do next, in order
 

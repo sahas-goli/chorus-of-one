@@ -20,4 +20,4 @@ Everything on screen is the real game, played with key presses from the solution
 ```
 npm run trailer
 ```
-This runs `tools/trailer.mjs`. It starts its own server on a free port, records the page in Chromium with Playwright, and converts the recording with `/usr/bin/ffmpeg`. It needs Playwright and a Chromium it can launch (the same as `npm run e2e`); without ffmpeg it records and then stops with a message, writing nothing. It takes about a minute and overwrites the two files above. Scenes are picked by what they contain, so the trailer follows `src/levels.js` as it changes.
+This runs `tools/trailer.mjs`. It starts its own server on a free port, records the page in Chromium with Playwright, and converts the recording with the `ffmpeg` and `ffprobe` found on `PATH` (or named in the `FFMPEG` and `FFPROBE` environment variables). It needs Playwright and a Chromium it can launch (the same as `npm run e2e`); without ffmpeg it records and then stops with a message, writing nothing. It takes about a minute and overwrites the two files above. Scenes are picked by what they contain, so the trailer follows `src/levels.js` as it changes.

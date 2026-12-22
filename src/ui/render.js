@@ -1409,10 +1409,13 @@ export class FinaleRenderer {
    * @param {object} moment from finaleMoment
    * @param {number} time ms, for the curtain sway and the audience
    * @param {boolean} reduced reduced motion: no sway, no bobbing, no confetti
+   * @returns {boolean} true while confetti is still to fall or in the air: the caller keeps
+   *   drawing until it is false, so that no piece is left hanging on a tall stage
    */
   draw(moment, time, reduced) {
     const { ctx, W, H, dpr } = this;
-    if (!W) return;
+    this.falling = false;
+    if (!W) return false;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const m = frameMetrics(W, H);
@@ -1478,9 +1481,13 @@ export class FinaleRenderer {
       const colours = [GOLD, '#f4ecd8', ...ROLE_STYLES.map((style) => style.colour), '#d2434c'];
       for (let i = 0; i < 110; i += 1) {
         const t = (moment.party - hash(i, 4) * 1800) / 1000;
-        if (t < 0) continue;
+        if (t < 0) {
+          this.falling = true;
+          continue;
+        }
         const y = open.y + (60 + hash(i, 3) * 110) * t + 26 * t * t;
         if (y > open.y + open.h + 10) continue;
+        this.falling = true;
         const x = open.x + hash(i, 1) * open.w + (hash(i, 2) - 0.5) * 60 * t + Math.sin(t * 3 + i) * 10;
         const size = 3 + hash(i, 6) * 5;
         ctx.save();
@@ -1502,6 +1509,7 @@ export class FinaleRenderer {
     drawFrame(ctx, W, H, m);
     drawFootlights(ctx, W, H, m, 1);
     drawAudience(ctx, W, H, m, time, moment.applause, reduced);
+    return this.falling;
   }
 }
 
