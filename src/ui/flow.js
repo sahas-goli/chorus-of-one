@@ -17,6 +17,9 @@ export const PHASES = Object.freeze(['idle', 'intro', 'play', 'interlude', 'stuc
 /** Yielded by a sequence to wait for the player (a key or a tap) instead of a timer. */
 const HOLD = Symbol('hold');
 const REHEARSE = ['undo', 'retake', 'prev'];
+const STEPS = ['U', 'D', 'L', 'R'];
+/** After a between-takes card is skipped, stray presses are ignored for this long. */
+const GUARD_MS = 400;
 
 /** "A", "A and B", "A, B and C". */
 export function listLetters(count) {
@@ -25,10 +28,13 @@ export function listLetters(count) {
   return `${letters.slice(0, -1).join(', ')} and ${letters[letters.length - 1]}`;
 }
 
-/** How long a card that advances by itself stays up: long enough to read its words. */
+/**
+ * How long a between-takes card holds the game: short, because the card stays on screen
+ * (fading) after play has resumed, and it can be skipped.
+ */
 export function cardHoldMs(text, reduced = false) {
   const words = String(text).trim().split(/\s+/).filter(Boolean).length;
-  const ms = Math.min(6500, Math.max(1300, 500 + words * 260));
+  const ms = Math.min(2600, Math.max(700, 340 + words * 60));
   return Math.round(reduced ? ms * 0.6 : ms);
 }
 
@@ -119,6 +125,8 @@ export class PlayFlow {
     this.discarded = null;
     this.paused = false;
     this.run = null;
+    this.cardUp = false;
+    this.guardUntil = -Infinity;
   }
 
   get reduced() {
@@ -267,7 +275,7 @@ export class PlayFlow {
     if (first) direction = level.direction;
     if (first && taped > 0) {
       notes.push(`Role${many ? 's' : ''} ${listLetters(taped)} ${many ? 'are' : 'is'} already on tape. You can't re-record ${many ? 'them' : 'it'}, but you can get in ${many ? 'their' : 'its'} way.`);
-      notes.push(`Watch tapes (T) plays ${many ? 'them' : 'it'} alone; the floor lines show where ${many ? 'they go' : 'it goes'}.`);
+      notes.push(`Once the curtain is up, Watch tapes (T) plays ${many ? 'them' : 'it'} alone; the floor lines show where ${many ? 'they go' : 'it goes'}.`);
     } else if (!first && taped > 0) {
       notes.push(role - taped === 1 && taped === 1 ? 'The tape and your earlier take replay beside you.' : 'The tapes and your earlier takes replay beside you.');
     } else if (!first) {
@@ -303,25 +311,33 @@ export class PlayFlow {
     const tap = command === 'tap';
     switch (this.phase) {
       case 'play':
+        // Presses that arrive just after a skipped card belonged to the card, not the take.
+        if ((isMove || tap) && this.session.beat === 0 && this.clock.now() < this.guardUntil) break;
         if (isMove) this.act(command);
         else if (tap && source === 'touch') this.act('W');
         else if (command === 'hold') this.hold();
         else if (command === 'tapes') this.watchTapes();
         break;
-      case 'intro':
-        // Any key or tap lifts the first card; a movement key is then played, not eaten.
+      case 'intro': {
+        // Any key or tap lifts the first card. Only a step (arrows, WASD) is also played,
+        // and never on a restored rehearsal: nothing on this card may alter a saved take.
+        const playIt = STEPS.includes(command) && !this.restored;
         this.release();
-        if (this.phase === 'play' && isMove) this.act(command);
-        else if (this.phase === 'play' && command === 'tapes') this.watchTapes();
+        if (playIt && this.phase === 'play') this.act(command);
         break;
+      }
       case 'interlude':
-        if (tap || isMove || command === 'continue') this.skip();
-        if (this.phase === 'play' && isMove) this.act(command);
+        // Nothing but Enter, Space or a tap touches the between-takes card, and only once
+        // it is on screen; steps are never carried into the new take.
+        if (this.cardUp && (tap || command === 'W' || command === 'continue')) {
+          this.skip();
+          this.guardUntil = this.clock.now() + GUARD_MS;
+        }
         break;
       case 'solved-intro':
       case 'opening':
       case 'preview':
-        if (tap || isMove || command === 'continue' || command === 'tapes' || command === 'hold') this.skip();
+        this.skip();
         break;
       case 'stuck':
         // Only an explicit Enter retakes; a stray click or tap does nothing here.
@@ -330,7 +346,7 @@ export class PlayFlow {
       case 'result':
         if (command === 'continue') this.host.exit('next');
         break;
-      // idle never gets here; preview, opening and solved-intro share a case above
+      // idle never gets here
     }
   }
 
@@ -379,8 +395,11 @@ export class PlayFlow {
       this.skip();
       return;
     }
-    const fromIntro = this.phase === 'intro';
-    if (fromIntro) this.release();
+    if (this.phase === 'intro') {
+      // Z, R and P on the first card only lift it.
+      this.release();
+      return;
+    }
     const before = this.session;
     const base = before.locked;
     const snapshot = { recorded: before.recorded, live: before.live };
@@ -390,7 +409,7 @@ export class PlayFlow {
     let restoredTake = false;
     if (op === 'prev') {
       if (before.liveRole <= base) {
-        if (!fromIntro) this.refuse(base ? `Role${base > 1 ? 's' : ''} ${listLetters(base)} ${base > 1 ? 'are' : 'is'} on tape` : '');
+        this.refuse(base ? `Role${base > 1 ? 's' : ''} ${listLetters(base)} ${base > 1 ? 'are' : 'is'} on tape` : '');
         return;
       }
       before.previousRole();
@@ -400,7 +419,7 @@ export class PlayFlow {
     } else if (op === 'retake') {
       if (before.beat === 0) {
         if (this.phase !== 'play') this.skip();
-        else if (!fromIntro) this.refuse('');
+        else this.refuse('');
         return;
       }
       before.retake();
@@ -423,7 +442,7 @@ export class PlayFlow {
       toast = `Back to Role ${roleStyle(next.liveRole).letter}`;
     } else if (before.beat === 0) {
       if (this.phase !== 'play') this.skip();
-      else if (!fromIntro) this.refuse('');
+      else this.refuse('');
       return;
     } else {
       before.undo();
@@ -431,6 +450,7 @@ export class PlayFlow {
     }
 
     this.stop();
+    this.cardUp = false;
     this.session = next;
     this.host.card(null);
     this.mode = 'play';
@@ -476,24 +496,28 @@ export class PlayFlow {
       this.playhead = null;
       this.host.sync();
     }
-    yield this.tweenMs + 160;
+    yield this.tweenMs + 60;
 
     if (this.phase === 'interlude') {
-      yield* this.curtainTo(0, 460);
+      yield* this.curtainTo(0, 240);
       session.nextTake();
       this.host.snap(session.state);
       this.host.progress();
       this.host.sync();
       const card = this.takeCard(false);
       this.host.card('take', card);
+      this.cardUp = true;
       this.host.sound('clapper');
       const style = roleStyle(session.liveRole);
       this.host.announce(`Take ${card.takeNo} of ${card.takeTotal}. You are now Role ${style.letter}, ${style.name}. ${card.notes.join(' ')}`);
       yield cardHoldMs(card.notes.join(' '), this.reduced);
-      this.host.card(null);
+      this.cardUp = false;
+      // Play resumes now; the card fades out by itself over the opening curtain.
+      if (this.run.skipping) this.host.card(null);
+      else this.host.fadeCard();
       this.setPhase('play');
       this.host.sound('curtain');
-      this.host.curtain(1, this.run.skipping ? 0 : this.reduced ? 120 : 460);
+      this.host.curtain(1, this.run.skipping ? 0 : this.reduced ? 120 : 320);
     } else if (this.phase === 'stuck') {
       this.host.sound('stuck');
       const card = this.stuckCard();
@@ -514,17 +538,23 @@ export class PlayFlow {
     return { why, canPrev: session.liveRole > session.locked };
   }
 
-  /** Opening night: the whole final run, every role solid, then the curtain call. */
+  /**
+   * Opening night: the whole final run, every role solid, then the curtain call. The first
+   * showing is brisk (about three seconds to the result card, whatever the scene's length)
+   * and any key or tap skips straight to the card; "Replay" on the card runs it at leisure.
+   */
   *openingSequence(again) {
     const session = this.session;
     const scripts = [...session.recorded, session.live];
     const replay = replayFrames(this.level, scripts);
+    const beats = replay.events.length;
     this.phase = 'solved-intro';
+    this.cardUp = false;
     this.host.card(null);
     this.host.celebrate(false);
     this.host.sync();
-    yield again ? 0 : 150;
-    yield* this.curtainTo(0, 460);
+    yield again ? 0 : 80;
+    yield* this.curtainTo(0, again ? 460 : 220);
     this.mode = 'opening';
     this.replay = { scripts, ...replay };
     this.playhead = 0;
@@ -533,24 +563,23 @@ export class PlayFlow {
     this.host.card('opening', { title: this.level.title });
     this.host.sound('overture');
     this.host.announce('The scene works. Opening night!');
-    yield this.reduced ? 600 : 1000;
+    yield this.reduced ? 350 : again ? 1000 : 520;
     this.host.card(null);
     this.setPhase('opening');
-    yield* this.curtainTo(1, 560);
-    yield 150;
-    const pace = this.reduced ? 240 : 300;
-    for (let beat = 0; beat < replay.events.length; beat += 1) {
+    yield* this.curtainTo(1, again ? 560 : 260);
+    const pace = again ? 320 : Math.round(Math.min(260, Math.max(100, 1500 / beats)));
+    for (let beat = 0; beat < beats; beat += 1) {
       if (this.run.skipping) break;
-      this.host.move(replay.states[beat + 1], replay.events[beat], this.reduced ? 0 : 170);
+      this.host.move(replay.states[beat + 1], replay.events[beat], this.reduced ? 0 : Math.min(170, pace - 20));
       this.playEvents(replay.events[beat], -1, null);
       this.playhead = beat + 1;
       this.host.sync();
       yield pace;
     }
     this.host.snap(replay.states[replay.states.length - 1]);
-    this.playhead = replay.events.length;
+    this.playhead = beats;
     this.host.sync();
-    yield 250;
+    yield 160;
 
     this.setPhase('result');
     this.host.curtain(1, 0);
@@ -702,11 +731,12 @@ export class PlayFlow {
       steps: (opening ? this.replay.steps : session.steps) - base,
       par: playerPar(level),
       flubs: opening ? this.replay.flubs : preview ? 0 : session.flubs,
-      canUndo: !(this.phase === 'play' && session.beat === 0 && session.liveRole === taped && !this.discarded),
+      canUndo: this.phase !== 'intro' && !(this.phase === 'play' && session.beat === 0 && session.liveRole === taped && !this.discarded),
+      canRetake: this.phase !== 'intro' && this.phase !== 'preview',
       canPrev: session.liveRole > taped,
       canHold: playing,
       canWait: playing,
-      canTapes: taped > 0 && (this.phase === 'play' || this.phase === 'preview' || this.phase === 'intro'),
+      canTapes: taped > 0 && (this.phase === 'play' || this.phase === 'preview'),
       marksCovered: level.marks.filter(([x, y]) => session.state.actors.some((a) => a.x === x && a.y === y)).length,
     };
   }

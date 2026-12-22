@@ -31,7 +31,7 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 Settings include sound, reduced motion, reset progress and "unlock all scenes" (for judges short of time).
 
 ## What is in the game
-- 20 scenes in three acts: Rehearsal (takes, marks, plates and doors), Props (crates, two door colours, slipping through a door behind yourself) and Improv (tapes you can't re-record).
+- 20 scenes in three acts: Rehearsal (takes, marks, plates and doors), Props (crates, two door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record).
 - Every scene ships with a solution that the test suite replays, and a par found by exhaustive search. See `docs/SCENES.md`.
 - Two ribbons per scene: Clean (nobody stumbled) or Improv, and Brisk (at or under par).
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.

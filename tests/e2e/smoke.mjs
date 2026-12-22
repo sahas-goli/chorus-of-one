@@ -99,8 +99,9 @@ async function main() {
     if (WRITE_SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`), ...options });
   };
   /** Opens a scene and leaves its first card up. */
-  const open = async (page, def) => {
-    await page.evaluate((id) => window.__chorus.loadScene(id), def.id);
+  const open = async (page, def, { keep = false } = {}) => {
+    // Scenes are opened fresh unless the test is about restoring a saved rehearsal.
+    await page.evaluate(([id, fresh]) => window.__chorus.loadScene(id, { fresh }), [def.id, !keep]);
     await waitPhase(page, 'intro');
   };
   /** Opens a scene and lifts its first card. */
@@ -112,13 +113,32 @@ async function main() {
   const press = async (page, script) => {
     for (const action of script) await page.keyboard.press(KEYS[action]);
   };
-  /**
-   * Plays the player's roles from the stored solution with real key presses, never
-   * waiting for a card: movement keys lift cards and are then played.
-   */
-  const playRoles = async (page, def, stopRole = roles(def)) => {
-    for (let role = givenOf(def); role < stopRole; role += 1) await press(page, def.solution[role]);
+  /** Waits for the between-takes card, lifts it with Enter and lets the stray-press guard pass. */
+  const nextTake = async (page) => {
+    await page.waitForSelector('.card-take');
+    await page.keyboard.press('Enter');
+    await waitPhase(page, 'play');
+    await page.waitForTimeout(450);
   };
+  /**
+   * Plays the player's roles from the stored solution with real key presses, starting at
+   * `fromRole` (whose first `skipBeats` beats are already played) up to `stopRole`.
+   */
+  const playRoles = async (page, def, stopRole = roles(def), fromRole = givenOf(def), skipBeats = 0) => {
+    for (let role = fromRole; role < stopRole; role += 1) {
+      await press(page, def.solution[role].slice(role === fromRole ? skipBeats : 0));
+      if (role + 1 < roles(def)) await nextTake(page);
+    }
+  };
+  /** True when the element is wholly inside the window and nothing lies on top of it. */
+  const reachable = (page, selector) => page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    const box = el.getBoundingClientRect();
+    const inside = box.top >= 0 && box.left >= 0 && box.bottom <= window.innerHeight && box.right <= window.innerWidth && box.height >= 40;
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return inside && (top === el || el.contains(top));
+  }, selector);
 
   try {
     /* ---------------- desktop: title, attract replay, scene select ---------------- */
@@ -149,7 +169,21 @@ async function main() {
     assert.equal((await state(page)).phase, 'intro', 'F06: the first card waits for the player');
     assert.ok(await page.locator('#btn-wait').isDisabled(), 'F25: Wait is disabled while the card is up');
 
-    // F06: three quick presses at scene start are all played.
+    assert.ok(await page.locator('#btn-undo').isDisabled() && await page.locator('#btn-retake').isDisabled(), 'N08: Undo and Retake are disabled on the first card');
+    // N02: Space on "press any key to begin" only lifts the card.
+    await page.keyboard.press('Space');
+    assert.equal((await state(page)).phase, 'play');
+    assert.equal((await state(page)).beat, 0, 'N02: Space on the first card does not spend a beat');
+    for (const key of ['z', 'r', 'p', 'h', 't', 'g', 'Enter']) {
+      await open(page, first);
+      await page.keyboard.press(key);
+      const lifted = await state(page);
+      assert.equal(lifted.phase, 'play', `N02: ${key} lifts the first card`);
+      assert.equal(lifted.beat, 0, `N02: ${key} does nothing else`);
+    }
+    await open(page, first);
+
+    // F06: three quick steps at scene start are all played.
     const opening = first.solution[givenOf(first)].slice(0, 3);
     await press(page, opening);
     const begun = await state(page);
@@ -186,10 +220,12 @@ async function main() {
     await page.keyboard.press('r');
 
     await playRoles(page, first);
+    const solvedAt = Date.now();
     const solved = await state(page);
     assert.equal(solved.status, 'solved', 'the stored solution solves the first scene');
     assert.ok(solved.solved.includes(first.id), 'the solve was saved');
     await waitPhase(page, 'result');
+    assert.ok(Date.now() - solvedAt < 3800, `F21: result card about 3 s after the last key (${Date.now() - solvedAt} ms)`);
     await page.waitForSelector('.card-result [data-act="next"]');
     assert.ok(await page.isVisible('.card-result .awards'), 'ribbons are shown');
     await page.waitForTimeout(1500);
@@ -210,14 +246,32 @@ async function main() {
     assert.ok(mashed.beat >= 0 && mashed.beat <= first.beats, 'beat stays in range after mashing');
 
     /* ---------------- two roles: curtain card, echo, pause, save and restore ---------------- */
+    // F21: a take change is playable about 1.2 s after the last beat.
+    await load(page, duet);
+    await press(page, duet.solution[0]);
+    const takeEnd = Date.now();
+    await waitPhase(page, 'play');
+    assert.ok(Date.now() - takeEnd < 1900, `F21: take change in about 1.2 s (${Date.now() - takeEnd} ms)`);
+    assert.equal((await state(page)).liveRole, 1);
+
+    // N03: keys mashed at the end of a take never reach the next role.
+    await load(page, duet);
+    await press(page, duet.solution[0]);
+    for (const key of ['Space', 'ArrowRight', 'Space', 'ArrowDown', 'Space', 'Space']) await page.keyboard.press(key);
+    await waitPhase(page, 'play');
+    assert.equal((await state(page)).liveRole, 1);
+    assert.equal(await page.evaluate(() => window.__chorus.session.live), '', 'N03: nothing leaked into the new take');
+
+    await load(page, duet);
+    await press(page, duet.solution[0]);
+    await page.waitForSelector('.card-take');
+    await shot(page, 'curtain-card');
+    await waitPhase(page, 'play');
+
+    // F26: the menu pauses the curtain and the card.
     await load(page, duet);
     await press(page, duet.solution[0]);
     assert.equal((await state(page)).phase, 'interlude', 'curtain falls between takes');
-    await page.waitForSelector('.card-take', { timeout: 5000 });
-    await page.waitForFunction(() => window.__chorus.state().liveRole === 1);
-    await page.waitForTimeout(450);
-    await shot(page, 'curtain-card');
-    // F26: the menu pauses the card and the curtain.
     await page.keyboard.press('Escape');
     await page.waitForSelector('#dlg-menu[open]');
     await page.waitForTimeout(4500);
@@ -226,6 +280,7 @@ async function main() {
     assert.equal(paused.paused, true);
     await page.keyboard.press('Escape');
     await waitPhase(page, 'play');
+    await page.waitForTimeout(450);
     const half = Math.min(3, duet.beats - 1);
     await press(page, duet.solution[1].slice(0, half));
     await page.waitForTimeout(700);
@@ -235,8 +290,9 @@ async function main() {
     assert.equal((await page.evaluate(() => window.__chorus.progress())).id, duet.id, 'the rehearsal is saved as it is played');
     await page.reload();
     await page.waitForSelector('#screen-title:not([hidden])');
-    await open(page, duet);
-    await page.keyboard.press('Enter');
+    await open(page, duet, { keep: true });
+    // N02: on a restored rehearsal no key on the card may alter the take; Z just lifts it.
+    await page.keyboard.press('z');
     await waitPhase(page, 'play');
     const restored = await state(page);
     assert.equal(restored.liveRole, 1, 'F11: the recorded role came back');
@@ -248,13 +304,13 @@ async function main() {
     assert.equal((await state(page)).status, 'solved', 'the two-role scene is solved by key presses');
     assert.equal(await page.evaluate(() => window.__chorus.progress()), null, 'a solved scene leaves no rehearsal behind');
     await waitPhase(page, 'opening');
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(350);
     await shot(page, 'opening-night');
-    await page.keyboard.press('Enter');
-    await waitPhase(page, 'result');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal((await state(page)).phase, 'result', 'F21: any key skips opening night straight to the card');
 
     /* ---------------- crates and doors ---------------- */
-    await open(page, props);
+    await load(page, props);
     await playRoles(page, props, roles(props) - 1);
     const lastScript = props.solution[roles(props) - 1];
     const cut = Math.ceil(props.beats * 0.55);
@@ -316,8 +372,7 @@ async function main() {
     await press(page, tapes.solution[taped].slice(1, cutTape));
     await page.waitForTimeout(2400);
     await shot(page, 'tapes-mid-play');
-    await press(page, tapes.solution[taped].slice(cutTape));
-    await playRoles(page, { ...tapes, given: tapes.solution.slice(0, taped + 1) });
+    await playRoles(page, tapes, roles(tapes), taped, cutTape);
     const improv = await state(page);
     assert.equal(improv.status, 'solved', 'the tape scene is solved by key presses');
     assert.ok(improv.flubs > 0, 'a tape flubbed');
@@ -348,6 +403,46 @@ async function main() {
     assert.equal(await page.locator('.scene-card:not([disabled])').count(), LEVELS.length, 'everything is open once solved');
     await page.waitForTimeout(200);
     await shot(page, 'scene-select', { fullPage: true });
+
+    // N10: with everything solved the title offers to play again.
+    await page.click('#screen-select [data-nav="title"]');
+    assert.match(await page.locator('#btn-play').textContent(), /Play again/);
+
+    // N09: hiding the tape paths does not carry over to the next scene.
+    await load(page, tapes);
+    await page.keyboard.press('g');
+    assert.equal((await state(page)).showPaths, false);
+    await load(page, tapes);
+    assert.equal((await state(page)).showPaths, true, 'N09: paths are back on when a scene loads');
+
+    // N01: the result card's way on is always inside the window, even on short ones.
+    const crowd = LEVELS.filter((def) => givenOf(def) > 0).sort((x, y) => roles(y) - roles(x))[0];
+    for (const [width, height] of [[1366, 650], [1280, 620], [1024, 600], [360, 640]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((id) => window.__chorus.loadScene(id), crowd.id);
+      await page.evaluate((scripts) => window.__chorus.solveWith(scripts), crowd.solution);
+      await page.evaluate(() => window.__chorus.skip());
+      await waitPhase(page, 'result');
+      await page.waitForTimeout(250);
+      assert.ok(await reachable(page, '.card-result [data-act="next"]'), `N01: the primary button is whole and clickable at ${width}x${height}`);
+      assert.ok(await reachable(page, '.card-result [data-act="again"]'), `N01: "Rehearse again" is reachable at ${width}x${height}`);
+      await page.waitForTimeout(1300);
+      await shot(page, `result-${width}x${height}`);
+      if (width === 1366) {
+        await page.keyboard.press('z');
+        await page.waitForTimeout(700);
+        await shot(page, 'play-1366x650');
+        const stageBox = await page.locator('#stage').boundingBox();
+        assert.ok(stageBox.height >= 500, `N05: the stage uses the window's height on a short laptop (${stageBox.height}px)`);
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate((id) => window.__chorus.loadScene(id), crowd.id);
+    await page.evaluate((scripts) => window.__chorus.solveWith(scripts), crowd.solution);
+    await page.evaluate(() => window.__chorus.skip());
+    await waitPhase(page, 'result');
+    await page.click('.card-result [data-act="next"]');
+    await page.waitForFunction((id) => window.__chorus.state().sceneId !== id || window.__chorus.screen !== 'play', crowd.id);
 
     // F27: resetting progress from inside a scene returns to the title.
     await load(page, first);
@@ -433,6 +528,7 @@ async function main() {
     await mobile.tap('#btn-undo');
     assert.equal((await state(mobile)).beat, 0, 'the undo button steps back');
     await press(mobile, duet.solution[0]);
+    await nextTake(mobile);
     await press(mobile, duet.solution[1].slice(0, half));
     await mobile.waitForTimeout(600);
     await shot(mobile, 'mobile-play');

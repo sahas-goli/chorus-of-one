@@ -57,6 +57,8 @@ describe('stage renderer', () => {
     const capped = backingScale(1148, 513, 3);
     assert.ok(capped < 3 && 1148 * 513 * capped * capped <= 2.5e6 + 1);
     assert.equal(backingScale(4000, 3000, 2), 1, 'never below one device pixel per CSS pixel');
+    assert.ok(backingScale(2560, 1440, 1, 0.5) < 1, 'unless a lower floor is allowed (the title backdrop)');
+    assert.equal(backingScale(8000, 6000, 1, 0.5), 0.5);
   });
 
   test('every scene draws along its stored solution, in play, preview and opening modes', () => {
@@ -147,9 +149,15 @@ describe('stage renderer', () => {
     const title = new TitleRenderer(canvas);
     assert.equal(title.resize(), true);
     assert.equal(title.resize(), false);
+    new TitleRenderer(stubCanvas()).draw(0, false); // nothing to draw before the first resize
+    const built = title.layer.getContext('2d').calls;
+    assert.ok(built > 100, 'the curtain, frame and footlights are drawn once, to a layer');
+    const before = canvas.ctx.calls;
     title.draw(1000, false);
     title.draw(1000, true);
-    assert.ok(canvas.ctx.calls > 100);
+    assert.ok(canvas.ctx.calls > before);
+    assert.ok(canvas.ctx.calls - before < 60, 'a frame only blits the layer and draws two lights');
+    assert.equal(title.layer.getContext('2d').calls, built, 'the layer is not redrawn per frame');
   });
 
   test('icons are inline SVG and rosettes show earned or not', () => {

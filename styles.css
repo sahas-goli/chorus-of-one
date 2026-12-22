@@ -194,8 +194,8 @@ body[data-screen="loading"] .mute-btn { display: none; }
 .attract-canvas {
   flex: 1 1 0;
   min-height: 0;
-  width: min(100%, 520px);
-  max-height: 320px;
+  width: min(100%, 560px);
+  max-height: 380px;
   border: 2px solid var(--gold);
   border-radius: 8px;
   background: #0a0508;
@@ -454,6 +454,13 @@ canvas.thumb { width: 100%; height: 64px; }
 .stage-overlay > * { pointer-events: auto; }
 .stage-overlay > [aria-hidden="true"] { pointer-events: none; }
 .card-take { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); transform-origin: center; max-height: none; }
+/* Cards with buttons are placed by play.js over the stage, and may spill past a short one. */
+.stage-overlay.free { position: fixed; z-index: 15; display: block; padding: 0; }
+.stage-overlay.free > .card { position: fixed; margin: 0; width: min(calc(100vw - 16px), 400px); overflow: auto; }
+.card.leaving { animation: card-out 0.9s ease-in 0.15s forwards; }
+@keyframes card-out {
+  to { opacity: 0; }
+}
 /* The first card of a scene waits for a key or a tap, so it takes the whole screen. */
 .stage-overlay.wide {
   position: fixed;
@@ -543,10 +550,13 @@ canvas.thumb { width: 100%; height: 64px; }
   align-items: center;
   gap: 4px;
   min-width: 0;
+  overflow: hidden;
+  padding-right: 6px;
   white-space: nowrap;
 }
 .track-avatar { flex: none; width: 28px; height: 28px; }
 .role-letter {
+  flex: none;
   display: grid;
   place-items: center;
   width: 20px;
@@ -795,7 +805,7 @@ canvas.thumb { width: 100%; height: 64px; }
   from { transform: translateY(10px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
-.card-stuck { align-self: end; margin-bottom: 3%; padding: 10px 12px 12px; background: rgba(24, 13, 18, 0.9); }
+.card-stuck { padding: 10px 12px 12px; background: rgba(24, 13, 18, 0.9); }
 .card-stuck h3 { font: 700 1.15rem/1.2 var(--serif); color: var(--gold-bright); }
 .card-stuck p { margin: 3px 0 9px; color: var(--cream); font-size: 0.88rem; line-height: 1.3; }
 .card-stuck .card-buttons { flex-wrap: nowrap; }
@@ -936,6 +946,52 @@ canvas.thumb { width: 100%; height: 64px; }
   .premise { font-size: 0.92rem; }
   .track-row { grid-template-columns: 52px repeat(var(--beats, 8), minmax(0, 1fr)); gap: 2px; }
   .cell { border-width: 1px; }
+}
+
+/* Short windows (a laptop with browser bars): a compact result card, and the stage beside
+   the HUD instead of above it, so the stage gets the full height. */
+@media (max-height: 719px) {
+  .card-result { padding: 10px 12px 4px; }
+  .result-head { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 10px; text-align: left; }
+  .result-head .card-eyebrow { grid-column: 1 / -1; }
+  .result-title { font-size: 1.7rem; }
+  .awards { margin: 6px 0 8px; }
+  .award { grid-template-columns: auto 1fr; justify-items: start; align-items: center; gap: 0 8px; padding: 4px 8px; text-align: left; }
+  .award .rosette { grid-row: 1 / 3; width: 30px; height: 40px; }
+  .award-note { font-size: 0.74rem; }
+  .card-result .link-btn { min-height: 44px; }
+}
+@media (max-height: 719px) and (max-width: 420px) {
+  .awards:not(.single) { grid-template-columns: 1fr; gap: 5px; }
+}
+@media (orientation: landscape) and (min-width: 900px) and (max-height: 719px) {
+  .screen-play {
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 36%);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "stage top" "stage hints" "stage track" "stage controls";
+    gap: 8px 14px;
+    max-width: none;
+  }
+  .hints { text-align: left; padding: 0; }
+  .track-panel { align-self: start; overflow: auto; max-height: 100%; }
+  .track-row { grid-template-columns: 62px repeat(var(--beats, 8), minmax(0, 1fr)); max-width: none; gap: 3px; }
+  .role-name, .role-state { display: none; }
+  .track-role { position: relative; }
+  .tape-badge { position: absolute; left: 15px; top: 13px; width: 15px; height: 15px; box-shadow: 0 0 0 1.5px #1c1116; }
+  .tape-badge .icon { width: 11px; height: 11px; }
+  .track-status { flex-direction: column; gap: 0; }
+  .controls { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .ctl { flex-direction: column; gap: 1px; min-height: 52px; }
+  .ctl-label { font-size: 0.78rem; }
+}
+
+/* Wide windows: the title beside a large attract stage, so the replay reads as the hook. */
+@media (orientation: landscape) and (min-width: 960px) and (min-height: 541px) {
+  .screen-title { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+  .title-content { padding: clamp(70px, 13vh, 130px) 10px clamp(70px, 14vh, 140px) clamp(30px, 4vw, 70px); }
+  .game-title { font-size: clamp(2.8rem, min(6.4vw, 13vh), 6rem); }
+  .attract { justify-content: center; padding: clamp(74px, 13vh, 130px) clamp(30px, 4vw, 70px) clamp(74px, 14vh, 140px) 10px; }
+  .attract-canvas { width: 100%; max-height: none; }
 }
 
 /* Short landscape phones: stage on the left, everything else in a side column. */

@@ -14,9 +14,13 @@ const GOLD_DARK = '#8f6b1f';
 /** Backing-store budget: beyond this the canvas costs more to fill than it gains in detail. */
 const MAX_PIXELS = 2.5e6;
 
-/** Device pixel ratio to draw at for a canvas of W x H CSS pixels, capped by pixel count. */
-export function backingScale(W, H, ratio = globalThis.devicePixelRatio || 1) {
-  return Math.max(1, Math.min(3, ratio, Math.sqrt(MAX_PIXELS / (W * H))));
+/**
+ * Device pixel ratio to draw at for a canvas of W x H CSS pixels, capped by pixel count.
+ * `floor` is the lowest scale allowed: 1 for the stage (never blurrier than the page), less
+ * for the soft title backdrop on very large screens.
+ */
+export function backingScale(W, H, ratio = globalThis.devicePixelRatio || 1, floor = 1) {
+  return Math.max(floor, Math.min(3, ratio, Math.sqrt(MAX_PIXELS / (W * H))));
 }
 
 /** Deterministic 0..1 noise for board joints and tints. */
@@ -379,11 +383,12 @@ function drawValance(ctx, open, depth) {
 
 /* ------------------------------------------------------------- proscenium */
 
-function frameMetrics(W, H) {
-  const f = clamp(Math.min(W, H) * 0.034, 7, 24);
-  const apron = clamp(H * 0.085, 18, 46);
+function frameMetrics(W, H, tight = false) {
+  // `tight` is the toy theatre on the title screen: less frame, more stage.
+  const f = tight ? clamp(Math.min(W, H) * 0.018, 4, 10) : clamp(Math.min(W, H) * 0.034, 7, 24);
+  const apron = tight ? clamp(H * 0.05, 10, 22) : clamp(H * 0.085, 18, 46);
   const open = { x: f, y: f, w: W - f * 2, h: H - f - apron };
-  const valance = clamp(open.h * 0.095, 14, 50);
+  const valance = tight ? clamp(open.h * 0.06, 8, 26) : clamp(open.h * 0.095, 14, 50);
   return { f, apron, open, valance };
 }
 
@@ -503,7 +508,12 @@ function drawBoards(ctx, px, py, T, gx, gy, tint) {
  * scene changes, and `draw(view)` every frame.
  */
 export class StageRenderer {
-  constructor(canvas) {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {{tight?: boolean}} [options] tight: thin frame and margins (the title's toy stage)
+   */
+  constructor(canvas, { tight = false } = {}) {
+    this.tight = tight;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.level = null;
@@ -540,7 +550,7 @@ export class StageRenderer {
   rebuild() {
     if (!this.W) return;
     const { W, H, dpr } = this;
-    const m = frameMetrics(W, H);
+    const m = frameMetrics(W, H, this.tight);
     this.m = m;
     const makeLayer = () => {
       const layer = document.createElement('canvas');
@@ -565,8 +575,8 @@ export class StageRenderer {
     ctx.fillRect(open.x, open.y, open.w, open.h);
     const level = this.level;
     if (!level) return;
-    const side = clamp(open.w * 0.07, 16, 70);
-    const pad = clamp(open.h * 0.03, 5, 16);
+    const side = this.tight ? clamp(open.w * 0.045, 8, 30) : clamp(open.w * 0.07, 16, 70);
+    const pad = this.tight ? 3 : clamp(open.h * 0.03, 5, 16);
     const availW = open.w - side * 2;
     const availH = open.h - m.valance * 0.9 - pad * 2;
     const T = Math.max(12, Math.floor(Math.min(availW / level.width, availH / level.height, 96)));
@@ -690,9 +700,11 @@ export class StageRenderer {
     const { T } = this;
     const { x: px, y: py } = this.tileRect(x, y);
     const style = DOOR_STYLES[colour];
-    const rise = T * 0.3;
+    // The frame stands only a little taller than its tile, so it never hides the letter
+    // of an actor waiting on the tile above.
+    const rise = T * 0.13;
     const post = Math.max(2.5, T * 0.1);
-    const lintel = Math.max(3, T * 0.12);
+    const lintel = Math.max(3, T * 0.11);
     const top = py - rise;
     const bottom = py + T - T * 0.03;
     // Shadow the door throws on the boards in front of it.
@@ -789,8 +801,8 @@ export class StageRenderer {
   }
 
   /**
-   * Where each tape goes when nobody interferes: a line in the role's colour through the
-   * tiles it visits, with the beat it arrives on each.
+   * Where each tape goes when nobody interferes: a dashed line in the role's colour through
+   * the tiles it visits (drawn on the floor, under everything that stands on it).
    */
   drawPaths(ctx, paths) {
     const { T } = this;
@@ -799,31 +811,47 @@ export class StageRenderer {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     for (const { role, stops } of paths) {
-      const style = roleStyle(role);
+      if (stops.length < 2) continue;
       const shift = (role - (count - 1) / 2) * T * 0.14;
-      const at = (stop) => [this.gx + (stop.x + 0.5) * T + shift, this.gy + (stop.y + 0.5) * T + shift];
-      if (stops.length > 1) {
-        ctx.strokeStyle = style.colour;
-        ctx.globalAlpha = 0.6;
-        ctx.lineWidth = Math.max(1.5, T * 0.06);
-        ctx.setLineDash([T * 0.14, T * 0.1]);
-        ctx.beginPath();
-        stops.forEach((stop, i) => {
-          const [sx, sy] = at(stop);
-          if (i === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      ctx.globalAlpha = 0.92;
-      const r = Math.max(4.5, T * 0.13);
-      ctx.font = `800 ${Math.max(7, r * 1.35)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = roleStyle(role).colour;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = Math.max(1.5, T * 0.06);
+      ctx.setLineDash([T * 0.14, T * 0.1]);
+      ctx.beginPath();
+      stops.forEach((stop, i) => {
+        const sx = this.gx + (stop.x + 0.5) * T + shift;
+        const sy = this.gy + (stop.y + 0.5) * T + shift;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * The beat each tape arrives on each tile, as a small numbered chip in the tile's top-left
+   * corner: clear of the mark's cross, and drawn above the actors so one is never hidden
+   * under somebody's entrance.
+   */
+  drawPathStops(ctx, paths) {
+    const { T } = this;
+    const r = Math.max(4.5, T * 0.13);
+    ctx.save();
+    ctx.font = `800 ${Math.max(7, r * 1.35)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = 0.95;
+    const taken = new Map();
+    for (const { role, stops } of paths) {
+      const style = roleStyle(role);
       stops.forEach((stop, i) => {
         if (i === 0) return;
-        const [sx, sy] = at(stop);
+        const key = `${stop.x},${stop.y}`;
+        const slot = taken.get(key) ?? 0;
+        taken.set(key, slot + 1);
+        const sx = this.gx + stop.x * T + r + 1.5 + slot * (r * 2 + 1);
+        const sy = this.gy + stop.y * T + r + 1.5;
         ctx.fillStyle = '#1c1116';
         ctx.strokeStyle = style.colour;
         ctx.lineWidth = Math.max(1, T * 0.03);
@@ -1034,6 +1062,7 @@ export class StageRenderer {
       }
     }
 
+    if (view.paths?.length) this.drawPathStops(ctx, view.paths);
     this.drawLights(ctx, view, liveSpot);
 
     // Flub pops sit above the lighting so they always read.
@@ -1180,26 +1209,35 @@ export class TitleRenderer {
     this.W = 0;
     this.H = 0;
     this.dpr = 1;
+    this.layer = null;
+    this.m = null;
   }
 
   /** Re-reads the canvas box. Returns true when the size changed. */
   resize() {
     const W = Math.max(50, Math.round(this.canvas.clientWidth));
     const H = Math.max(50, Math.round(this.canvas.clientHeight));
-    const dpr = backingScale(W, H);
+    // The backdrop is soft, so on very large screens it may be drawn below one device
+    // pixel per CSS pixel to stay inside the pixel budget.
+    const dpr = backingScale(W, H, globalThis.devicePixelRatio || 1, 0.5);
     if (W === this.W && H === this.H && dpr === this.dpr) return false;
     this.W = W;
     this.H = H;
     this.dpr = dpr;
     this.canvas.width = Math.round(W * dpr);
     this.canvas.height = Math.round(H * dpr);
+    this.buildLayer();
     return true;
   }
 
-  draw(time, reduced) {
-    const { ctx, W, H, dpr } = this;
+  /** Everything that does not move is drawn once: curtain, valance, frame, footlights. */
+  buildLayer() {
+    const { W, H, dpr } = this;
+    const layer = document.createElement('canvas');
+    layer.width = this.canvas.width;
+    layer.height = this.canvas.height;
+    const ctx = layer.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
     const m = frameMetrics(W, H);
     m.apron = clamp(H * 0.1, 30, 70);
     m.open.h = H - m.f - m.apron;
@@ -1209,8 +1247,33 @@ export class TitleRenderer {
     ctx.beginPath();
     ctx.rect(open.x, open.y, open.w, open.h);
     ctx.clip();
-    drawCurtains(ctx, open, 0, time, reduced);
-    // Two follow spots drifting over the curtain.
+    drawCurtains(ctx, open, 0, 0, true);
+    const dark = ctx.createRadialGradient(W / 2, open.y + open.h * 0.42, Math.min(W, H) * 0.2, W / 2, open.y + open.h * 0.42, Math.max(W, H) * 0.75);
+    dark.addColorStop(0, 'rgba(12,2,8,0.25)');
+    dark.addColorStop(1, 'rgba(12,2,8,0.78)');
+    ctx.fillStyle = dark;
+    ctx.fillRect(open.x, open.y, open.w, open.h);
+    drawValance(ctx, open, m.valance);
+    ctx.restore();
+    drawFrame(ctx, W, H, m);
+    drawFootlights(ctx, W, H, m, 0.9);
+    drawAudience(ctx, W, H, m, 0, 0, true);
+    this.layer = layer;
+    this.m = m;
+  }
+
+  /** One frame: the cached backdrop, then only the two drifting follow spots. */
+  draw(time, reduced) {
+    const { ctx, W, H, dpr, layer } = this;
+    if (!layer) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(layer, 0, 0, W, H);
+    const { open } = this.m;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(open.x, open.y, open.w, open.h);
+    ctx.clip();
     ctx.globalCompositeOperation = 'lighter';
     const spots = [
       [0.5 + Math.sin(reduced ? 0.4 : time / 4200) * 0.16, 0.36, 0.5],
@@ -1221,23 +1284,13 @@ export class TitleRenderer {
       const cy = open.y + open.h * fy;
       const r = Math.min(open.w, open.h) * size;
       const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-      g.addColorStop(0, 'rgba(255,220,160,0.16)');
-      g.addColorStop(0.7, 'rgba(255,200,130,0.07)');
+      g.addColorStop(0, 'rgba(255,220,160,0.13)');
+      g.addColorStop(0.7, 'rgba(255,200,130,0.055)');
       g.addColorStop(1, 'rgba(255,200,130,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(open.x, open.y, open.w, open.h);
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
     }
-    ctx.globalCompositeOperation = 'source-over';
-    const dark = ctx.createRadialGradient(W / 2, open.y + open.h * 0.42, Math.min(W, H) * 0.2, W / 2, open.y + open.h * 0.42, Math.max(W, H) * 0.75);
-    dark.addColorStop(0, 'rgba(12,2,8,0.25)');
-    dark.addColorStop(1, 'rgba(12,2,8,0.78)');
-    ctx.fillStyle = dark;
-    ctx.fillRect(open.x, open.y, open.w, open.h);
-    drawValance(ctx, open, m.valance);
     ctx.restore();
-    drawFrame(ctx, W, H, m);
-    drawFootlights(ctx, W, H, m, 0.9);
-    drawAudience(ctx, W, H, m, time, 0, reduced);
   }
 }
 

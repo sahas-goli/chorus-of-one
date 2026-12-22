@@ -118,7 +118,8 @@ function boot({ defs, levels }) {
     document.body.dataset.screen = name;
     if (name === 'title') {
       attract?.restart();
-      $('btn-play').textContent = Object.keys(save.solved).length ? 'Continue' : 'Play';
+      const done = ids.filter((id) => save.solved[id]).length;
+      $('btn-play').textContent = done === 0 ? 'Play' : done === ids.length ? 'Play again' : 'Continue';
       $('btn-play').focus({ preventScroll: true });
     } else if (name === 'select') {
       buildSelect();
@@ -145,7 +146,7 @@ function boot({ defs, levels }) {
     const actNames = {
       1: 'Rehearsal: marks, takes and held doors',
       2: 'Props: crates, plates and tight timing',
-      3: 'Improv: the tapes are locked, so get in their way',
+      3: 'Tapes: locked takes you can only get in the way of',
     };
     for (const group of groupByAct(levels)) {
       const section = document.createElement('section');
@@ -324,10 +325,10 @@ function boot({ defs, levels }) {
   function frame(now) {
     if (screen === 'play') play.frame();
     else if (screen === 'title') {
-      // The curtain backdrop only sways gently: thirty frames a second is plenty, and with
+      // The curtain backdrop only sways gently: the curtain is cached and only the lights move, twenty times a second, and with
       // reduced motion it is drawn once per size.
       const still = reduced();
-      if (titleRenderer.resize() || (!still && now - lastTitleDraw >= 33) || lastTitleDraw < 0) {
+      if (titleRenderer.resize() || (!still && now - lastTitleDraw >= 50) || lastTitleDraw < 0) {
         lastTitleDraw = now;
         titleRenderer.draw(now, still);
       }
@@ -349,10 +350,10 @@ function boot({ defs, levels }) {
         return screen;
       },
       levels: defs,
-      loadScene(id) {
+      loadScene(id, options = {}) {
         const index = typeof id === 'number' ? id : ids.indexOf(id);
         if (index < 0 || index >= levels.length) throw new Error(`Unknown scene ${id}`);
-        show('play', { index });
+        show('play', { index, fresh: Boolean(options.fresh) });
         return play.summary();
       },
       solveWith: (scripts) => play.solveWith(scripts),

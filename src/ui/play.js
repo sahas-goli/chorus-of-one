@@ -42,6 +42,7 @@ export class PlayScreen {
     this.applauseAt = -Infinity;
     this.inputKind = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keyboard';
     this.toastTimer = null;
+    this.fadeTimer = null;
     this.trackCells = [];
     this.trackRows = [];
     // Game time stops while the menu is open, so tweens and curtains freeze with the flow.
@@ -126,6 +127,7 @@ export class PlayScreen {
     this.level = this.levels[index];
     this.def = this.defs[index];
     this.paths = tapePaths(this.level);
+    this.showPaths = true; // the first card promises the floor lines, so every scene starts with them
     this.applauseAt = -Infinity;
     this.renderer.clearConfetti();
     this.renderer.resize();
@@ -185,7 +187,9 @@ export class PlayScreen {
     this.audio.unlock();
     this.noteInput(source);
     if (command === 'paths') {
-      this.togglePaths();
+      // On a first card G, like every other key, only lifts the card.
+      if (this.flow.phase === 'intro') this.flow.command('continue', source);
+      else this.togglePaths();
       return;
     }
     this.flow.command(command, source);
@@ -270,8 +274,11 @@ export class PlayScreen {
   /** Shows a card over the stage, or clears it with `card(null)`. */
   card(kind, info) {
     if (this.overlay.contains(document.activeElement)) document.activeElement.blur();
-    // A scene's first card waits for the player, so it may use the whole screen.
+    clearTimeout(this.fadeTimer);
+    // A scene's first card waits for the player, so it may use the whole screen. Cards
+    // with buttons are laid over the whole screen too, so a short stage never clips them.
     this.overlay.classList.toggle('wide', kind === 'take' && Boolean(info.waits));
+    this.overlay.classList.toggle('free', kind === 'result' || kind === 'stuck');
     if (!kind) {
       this.overlay.innerHTML = '';
       return;
@@ -284,15 +291,43 @@ export class PlayScreen {
     if (avatar) drawAvatar(avatar, info.role, 44);
     this.fitCard();
     const focus = kind === 'stuck' ? '[data-act="retake"]' : kind === 'result' ? '[data-act="next"]' : null;
-    if (focus) this.overlay.querySelector(focus)?.focus({ preventScroll: true });
+    if (focus) {
+      const button = this.overlay.querySelector(focus);
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: 'nearest' });
+    }
     this.dirty = true;
+  }
+
+  /** Lets the between-takes card fade away while play has already resumed. */
+  fadeCard() {
+    const card = this.overlay.firstElementChild;
+    if (!card) return;
+    card.classList.add('leaving');
+    clearTimeout(this.fadeTimer);
+    this.fadeTimer = setTimeout(() => {
+      if (this.overlay.firstElementChild === card) this.overlay.innerHTML = '';
+    }, this.reduced ? 500 : 1100);
   }
 
   /** Shrinks a card that is taller or wider than the stage, so nothing is cut off. */
   fitCard() {
     const card = this.overlay.firstElementChild;
     if (!card) return;
-    if (!card.classList.contains('card-take')) return; // cards with buttons scroll instead
+    if (!card.classList.contains('card-take')) {
+      // Cards with buttons sit over the stage when they fit there. When the stage is too
+      // short they spill past it but never past the window, so the way on is never clipped.
+      const stage = $('stage-wrap').getBoundingClientRect();
+      const vh = window.innerHeight;
+      const vw = window.innerWidth;
+      card.style.maxHeight = `${vh - 16}px`;
+      const h = card.offsetHeight;
+      const w = card.offsetWidth;
+      const anchor = card.classList.contains('card-stuck') ? stage.bottom - h - stage.height * 0.03 : stage.top + (stage.height - h) / 2;
+      card.style.top = `${Math.max(8, Math.min(anchor, vh - h - 8))}px`;
+      card.style.left = `${Math.max(8, Math.min(stage.left + (stage.width - w) / 2, vw - w - 8))}px`;
+      return;
+    }
     const availH = this.overlay.clientHeight - 16;
     const availW = this.overlay.clientWidth - 16;
     const scale = Math.max(0.5, Math.min(1, availH / card.offsetHeight, availW / card.offsetWidth));
@@ -355,16 +390,20 @@ export class PlayScreen {
         </li>`)
       .join('');
     return `<div class="card card-result" role="dialog" aria-labelledby="result-title">
-        <p class="card-eyebrow">${escapeHtml(info.label)} · ${escapeHtml(info.title)}</p>
-        <h3 id="result-title" class="result-title">Bravo!</h3>
-        <p class="result-summary">${escapeHtml(info.summary)}</p>
-        <ul class="awards${info.ribbons.length === 1 ? ' single' : ''}">${ribbons}</ul>
-        <div class="card-buttons">
-          <button class="btn btn-primary" type="button" data-act="next">${info.last ? 'Curtain call' : 'Next scene'}</button>
-          <button class="btn" type="button" data-act="replay">Replay</button>
-          <button class="btn" type="button" data-act="scenes">Scenes</button>
+        <div class="result-head">
+          <p class="card-eyebrow">${escapeHtml(info.label)} · ${escapeHtml(info.title)}</p>
+          <h3 id="result-title" class="result-title">Bravo!</h3>
+          <p class="result-summary">${escapeHtml(info.summary)}</p>
         </div>
-        <button class="link-btn" type="button" data-act="again">Rehearse this scene again</button>
+        <ul class="awards${info.ribbons.length === 1 ? ' single' : ''}">${ribbons}</ul>
+        <div class="result-actions">
+          <div class="card-buttons">
+            <button class="btn btn-primary" type="button" data-act="next">${info.last ? 'Curtain call' : 'Next scene'}</button>
+            <button class="btn" type="button" data-act="replay">Replay</button>
+            <button class="btn" type="button" data-act="scenes">Scenes</button>
+          </div>
+          <button class="link-btn" type="button" data-act="again">Rehearse this scene again</button>
+        </div>
       </div>`;
   }
 
@@ -470,6 +509,7 @@ export class PlayScreen {
     const stepText = hud.preview ? '' : ` · ${hud.taped ? 'Your steps' : 'Steps'} <b>${hud.steps}</b>${hud.par === null ? '' : ` · Par ${hud.par}`}`;
     $('beat-status').innerHTML = `Beat <b>${hud.beat}</b>/${hud.beats}${stepText}${hud.flubs ? ` · <span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? '' : 's'}</span>` : ''}`;
     $('btn-undo').disabled = !hud.canUndo;
+    $('btn-retake').disabled = !hud.canRetake;
     $('btn-prev').disabled = !hud.canPrev;
     $('btn-prev').title = !hud.canPrev && hud.taped ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P)';
     $('btn-hold').disabled = !hud.canHold;

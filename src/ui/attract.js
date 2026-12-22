@@ -41,7 +41,7 @@ export class Attract {
   constructor(canvas, level) {
     this.level = level;
     this.replay = replayFrames(level, level.solution);
-    this.renderer = new StageRenderer(canvas);
+    this.renderer = new StageRenderer(canvas, { tight: true });
     this.renderer.setLevel(level);
     this.animator = new StageAnimator();
     this.startedAt = null;
