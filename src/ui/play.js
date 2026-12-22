@@ -7,7 +7,7 @@ import { StageAnimator, clamp, lerp, progress } from './anim.js';
 import { StageRenderer, drawAvatar } from './render.js';
 import { attachStagePointer } from './input.js';
 import { PlayFlow, listLetters } from './flow.js';
-import { beatTrackModel, escapeHtml, hintFor, nudgesOf, sceneLabel } from './model.js';
+import { actCardFor, beatTrackModel, escapeHtml, hintFor, nudgesOf, sceneLabel, statusLine } from './model.js';
 import { roleStyle } from './theme.js';
 import { ICONS, rosette } from './icons.js';
 
@@ -42,6 +42,8 @@ export class PlayScreen {
     this.level = null;
     this.flow = null;
     this.showPaths = true;
+    // The acts whose title card has been shown since the page was opened.
+    this.actsShown = new Set();
     this.curtainTween = { from: 0, to: 0, t0: 0, dur: 0 };
     this.applauseAt = -Infinity;
     this.inputKind = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keyboard';
@@ -75,7 +77,8 @@ export class PlayScreen {
       const button = event.target instanceof Element ? event.target.closest('[data-act]') : null;
       if (!this.flow) return;
       if (!button) {
-        // The first card covers the screen and waits: a tap or click anywhere lifts it.
+        // The first card (and an act's title card) covers the screen and waits: a tap or
+        // click anywhere lifts it.
         if (this.overlay.classList.contains('wide')) this.command('tap', 'pointer');
         return;
       }
@@ -124,9 +127,12 @@ export class PlayScreen {
   /**
    * Opens a scene behind its first card.
    * @param {number} index
-   * @param {{fresh?: boolean}} [options] fresh: ignore any saved rehearsal
+   * @param {{fresh?: boolean, act?: boolean}} [options] fresh: ignore any saved rehearsal;
+   *   act: the player came here by playing on or from a menu, so the first scene of Act II
+   *   or III is opened with the act's title card (once for each act, and never on top of a
+   *   rehearsal that is being restored)
    */
-  loadScene(index, { fresh = false } = {}) {
+  loadScene(index, { fresh = false, act = false } = {}) {
     this.leave();
     this.index = index;
     this.level = this.levels[index];
@@ -137,6 +143,10 @@ export class PlayScreen {
     this.renderer.resize();
     this.renderer.setLevel(this.level);
     if (fresh) this.onProgress(index, null);
+    const saved = fresh ? null : this.getProgress(index);
+    let actCard = act && !saved ? actCardFor(this.levels, index) : null;
+    if (actCard && this.actsShown.has(actCard.label)) actCard = null;
+    if (actCard) this.actsShown.add(actCard.label);
     this.flow = new PlayFlow({
       level: this.level,
       host: this,
@@ -144,7 +154,8 @@ export class PlayScreen {
       isReduced: () => this.reduced,
       isLast: index + 1 >= this.levels.length,
       label: sceneLabel(this.levels, index),
-      saved: fresh ? null : this.getProgress(index),
+      saved,
+      actCard,
       nudges: nudgesOf(this.def),
       help: this.getHelp(index),
       isTouch: () => this.inputKind === 'touch',
@@ -188,18 +199,19 @@ export class PlayScreen {
   /**
    * @param {string} command a flow command (see flow.js) or 'paths'
    * @param {string} [source] 'keyboard', 'touch', 'mouse' or 'pointer'
+   * @param {boolean} [repeat] the press is the auto-repeat of a held key
    */
-  command(command, source = 'keyboard') {
+  command(command, source = 'keyboard', repeat = false) {
     if (!this.flow) return;
     this.audio.unlock();
     this.noteInput(source);
     if (command === 'paths') {
-      // On a first card G, like every other key, only lifts the card.
-      if (this.flow.phase === 'intro') this.flow.command('continue', source);
-      else this.togglePaths();
+      // On a take card G, like every other game key, only lifts the card.
+      if (this.flow.phase === 'intro' || this.flow.phase === 'interlude') this.flow.command('continue', source, repeat);
+      else if (!repeat) this.togglePaths();
       return;
     }
-    this.flow.command(command, source);
+    this.flow.command(command, source, repeat);
   }
 
   togglePaths() {
@@ -271,7 +283,7 @@ export class PlayScreen {
         return;
       }
       this.audio.play('ui');
-      this.loadScene(this.index + 1);
+      this.loadScene(this.index + 1, { act: true });
       this.toast('Scene skipped · it stays open on the Scenes page');
       return;
     }
@@ -279,7 +291,7 @@ export class PlayScreen {
     else if (where === 'scenes') this.onExit('scenes');
     else if (!last) {
       this.audio.play('ui');
-      this.loadScene(this.index + 1);
+      this.loadScene(this.index + 1, { act: true });
     } else this.onExit('finale');
   }
 
@@ -304,9 +316,10 @@ export class PlayScreen {
   card(kind, info) {
     const active = document.activeElement;
     if (this.overlay.contains(active) || this.dock.contains(active)) active.blur();
-    // A scene's first card waits for the player, so it may use the whole screen. The result
-    // card is laid over the whole screen too, so a short stage never clips its buttons.
-    this.overlay.classList.toggle('wide', kind === 'take' && Boolean(info.first));
+    // A scene's first card and an act's title card wait for the player, so they may use the
+    // whole screen. The result card is laid over the whole screen too, so a short stage
+    // never clips its buttons.
+    this.overlay.classList.toggle('wide', kind === 'act' || (kind === 'take' && Boolean(info.first)));
     this.overlay.classList.toggle('free', kind === 'result');
     const docked = kind === 'stuck';
     this.dock.hidden = !docked;
@@ -319,6 +332,7 @@ export class PlayScreen {
       if (!kind) return;
     } else if (kind === 'take') this.overlay.innerHTML = this.takeCardHtml(info);
     else if (kind === 'opening') this.overlay.innerHTML = this.openingCardHtml(info);
+    else if (kind === 'act') this.overlay.innerHTML = this.actCardHtml(info);
     else this.overlay.innerHTML = this.resultCardHtml(info);
     const avatar = this.overlay.querySelector('.slate-avatar');
     if (avatar) drawAvatar(avatar, info.role, 44);
@@ -374,8 +388,9 @@ export class PlayScreen {
     const notes = info.notes
       .map((note, i) => `<p class="slate-note${info.taped && info.first ? ' slate-tape' : ''}">${i === 0 && info.taped && info.first ? `<span class="tape-chip">${ICONS.tape}On tape</span> ` : ''}${escapeHtml(note)}</p>`)
       .join('');
+    // Every take card says the same thing. Other game keys lift it too, but these always do.
     const prompt = info.waits
-      ? `<p class="slate-prompt">${this.inputKind === 'touch' ? 'Tap to begin' : info.first ? 'Press any key to begin' : 'Press Enter or Space to begin'}</p>`
+      ? `<p class="slate-prompt">${this.inputKind === 'touch' ? 'Tap to begin' : 'Press Enter or Space to begin'}</p>`
       : '';
     return `<div class="card card-take" aria-hidden="true">
         <div class="clapper"><div class="clapper-arm"></div><div class="clapper-base"></div></div>
@@ -393,6 +408,16 @@ export class PlayScreen {
           ${notes}
           ${prompt}
         </div>
+      </div>`;
+  }
+
+  /** The title card of an act: a marquee with the act's number, name and one line. */
+  actCardHtml(info) {
+    return `<div class="card card-opening card-act" aria-hidden="true">
+        <p class="marquee-eyebrow">${escapeHtml(info.label)}</p>
+        <p class="marquee-title">${escapeHtml(info.name)}</p>
+        <p class="marquee-sub">${escapeHtml(info.line)}</p>
+        <p class="slate-prompt">${this.inputKind === 'touch' ? 'Tap to go on' : 'Press Enter or Space to go on'}</p>
       </div>`;
   }
 
@@ -562,14 +587,20 @@ export class PlayScreen {
     });
     const style = roleStyle(hud.role);
     const tapeText = hud.taped ? ` <span class="tape-inline">+ ${ICONS.tape}${hud.taped} on tape</span>` : '';
+    // Both status lines are built from parts, so they wrap only between parts.
     let status;
-    if (hud.opening) status = '<b>Opening night</b> · the full cast';
-    else if (hud.preview) status = `<b>Watching the tape${hud.taped > 1 ? 's' : ''}</b> · Role${hud.taped > 1 ? 's' : ''} ${listLetters(hud.taped)} alone`;
-    else status = `<b>Take ${hud.takeNo}</b> of ${hud.takeTotal}${tapeText} · Role ${style.letter}<span class="role-long">, ${escapeHtml(style.name)}</span>`;
-    $('take-status').innerHTML = status;
+    if (hud.opening) status = ['<b>Opening night</b>', 'the full cast'];
+    else if (hud.preview) status = [`<b>Watching the tape${hud.taped > 1 ? 's' : ''}</b>`, `Role${hud.taped > 1 ? 's' : ''} ${listLetters(hud.taped)} alone`];
+    else status = [`<b>Take ${hud.takeNo}</b> of ${hud.takeTotal}${tapeText}`, `Role ${style.letter}<span class="role-long">, ${escapeHtml(style.name)}</span>`];
+    $('take-status').innerHTML = statusLine(status);
     // Par counts every move that is tried, a bump into a wall included, and so does this.
-    const stepText = hud.preview ? '' : ` · <span title="Every move you try counts, bumps included. Waits are free.">${hud.taped ? 'Your moves' : 'Moves'} <b>${hud.steps}</b>${hud.par === null ? '' : ` · Par ${hud.par}`}</span>`;
-    $('beat-status').innerHTML = `Beat <b>${hud.beat}</b>/${hud.beats}${stepText}${hud.flubs ? ` · <span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? '' : 's'}</span>` : ''}`;
+    const counts = 'title="Every move you try counts, bumps included. Waits are free."';
+    $('beat-status').innerHTML = statusLine([
+      `Beat <b>${hud.beat}</b>/${hud.beats}`,
+      hud.preview ? '' : `<span ${counts}>${hud.taped ? 'Your moves' : 'Moves'} <b>${hud.steps}</b></span>`,
+      hud.preview || hud.par === null ? '' : `<span ${counts}>Par ${hud.par}</span>`,
+      hud.flubs ? `<span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? '' : 's'}</span>` : '',
+    ]);
     $('btn-undo').disabled = !hud.canUndo;
     $('btn-retake').disabled = !hud.canRetake;
     $('btn-prev').disabled = !hud.canPrev;

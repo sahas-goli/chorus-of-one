@@ -216,7 +216,7 @@ async function record(workDir) {
     await caption('Then it all plays on opening night.');
     await waitPhase('result');
     await noCaption();
-    await pause(1500);
+    await pause(1000);
     mark('duetEnd');
 
     /* ---------------- shot 3: a crate and a door, from the middle of the last take ---------------- */
@@ -234,7 +234,7 @@ async function record(workDir) {
     await pause(600);
     await press(lastScript.slice(skip), 400);
     assert.equal((await state()).status, 'solved', 'the crate-and-door scene is solved by its stored solution');
-    await pause(900);
+    await pause(700);
 
     /* ---------------- shot 4: tapes ---------------- */
     const taped = givenOf(tapes);
@@ -247,7 +247,7 @@ async function record(workDir) {
     });
     mark('tapes');
     await caption("Their tapes can't be re-recorded. Get in their way.");
-    await pause(1400);
+    await pause(1100);
     for (let role = taped; role < roles(tapes); role += 1) {
       await press(tapes.solution[role], 450);
       if (role + 1 < roles(tapes)) {
@@ -266,7 +266,7 @@ async function record(workDir) {
     await page.keyboard.press('Enter');
     await waitPhase('result');
     await noCaption();
-    await pause(1100);
+    await pause(800);
 
     /* ---------------- shot 5: the curtain call ---------------- */
     await cut(async () => {
@@ -286,7 +286,7 @@ async function record(workDir) {
       await caption('Chorus of One: play free in your browser', Math.floor(button.y) - 3, Math.ceil(button.height) + 6);
     });
     mark('finale');
-    await pause(3300);
+    await pause(2700);
     mark('end');
 
     video = page.video();

@@ -7,7 +7,7 @@ import { attachKeyboard } from './input.js';
 import { ICONS, rosette } from './icons.js';
 import { Attract } from './attract.js';
 import { ribbonKinds } from './flow.js';
-import { escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
+import { ACTS, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
 import { PlayScreen } from './play.js';
 import { FinaleRenderer, TitleRenderer, drawThumbnail } from './render.js';
 import { createStore, defaultSave, progressSummary, recordSkip, recordSolve, setHelp, setProgress } from './storage.js';
@@ -143,8 +143,11 @@ function boot({ defs, levels }) {
     } else if (name === 'select') {
       buildSelect();
       const target = document.querySelector('.scene-card.current') ?? document.querySelector('.scene-card:not([disabled])');
+      // Start at the top, so the heading is in view, and scroll only as far as it takes to
+      // bring the scene that has the focus into view.
+      window.scrollTo(0, 0);
       target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: 'center' });
+      target?.scrollIntoView({ block: 'nearest' });
     } else if (name === 'finale') {
       Object.assign(finale, { startedAt: null, applauded: false, done: false, drawn: false });
       const line = finaleLine(progressSummary(save, levels));
@@ -161,9 +164,15 @@ function boot({ defs, levels }) {
     } else if (name === 'play') {
       // A button of the screen just left must not keep the focus, or it would swallow Enter.
       if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
-      play.loadScene(options.index, { fresh: Boolean(options.fresh) });
+      play.loadScene(options.index, { fresh: Boolean(options.fresh), act: Boolean(options.act) });
     }
   }
+
+  /** "Props: crates, plates and tight timing" under an act's number on the Scenes page. */
+  const actNote = (number) => {
+    const act = ACTS[number];
+    return act ? `<small>${act.name}: ${act.line.charAt(0).toLowerCase()}${act.line.slice(1, -1)}</small>` : '';
+  };
 
   function buildSelect() {
     const open = unlockedFlags(ids, save.solved, save.settings.unlockAll, save.skipped);
@@ -173,15 +182,10 @@ function boot({ defs, levels }) {
     $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved${summary.skipped ? ` · ${summary.skipped} skipped` : ''} · ${summary.ribbons} of ${summary.ribbonTotal} ribbons`;
     const host = $('select-acts');
     host.innerHTML = '';
-    const actNames = {
-      1: 'Rehearsal: marks, takes and held doors',
-      2: 'Props: crates, plates and tight timing',
-      3: 'Tapes: locked takes you can only get in the way of',
-    };
     for (const group of groupByAct(levels)) {
       const section = document.createElement('section');
       section.className = 'act';
-      section.innerHTML = `<h3 class="act-title"><span>Act ${roman(group.act)}</span>${actNames[group.act] ? `<small>${actNames[group.act]}</small>` : ''}</h3>`;
+      section.innerHTML = `<h3 class="act-title"><span>Act ${roman(group.act)}</span>${actNote(group.act)}</h3>`;
       const grid = document.createElement('div');
       grid.className = 'scene-grid';
       for (const { index, number, level } of group.scenes) {
@@ -227,13 +231,13 @@ function boot({ defs, levels }) {
     const card = event.target instanceof Element ? event.target.closest('.scene-card') : null;
     if (!card || card.disabled) return;
     audio.play('ui');
-    show('play', { index: Number(card.dataset.index) });
+    show('play', { index: Number(card.dataset.index), act: true });
   });
 
   $('btn-play').addEventListener('click', () => {
     audio.play('ui');
     const resume = rehearsing();
-    show('play', { index: resume >= 0 ? resume : nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped) });
+    show('play', { index: resume >= 0 ? resume : nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped), act: true });
   });
   $('btn-scenes').addEventListener('click', () => {
     audio.play('ui');
@@ -347,14 +351,14 @@ function boot({ defs, levels }) {
 
   attachKeyboard({
     isBlocked: dialogOpen,
-    onCommand: (command, source) => {
+    onCommand: (command, source, repeat) => {
       if (command === 'mute') {
         setMuted(!save.settings.muted);
         return;
       }
       if (screen === 'play') {
         if (command === 'menu') openMenu();
-        else play.command(command, source);
+        else play.command(command, source, repeat);
       } else if (screen === 'finale') {
         if (command === 'menu' || command === 'continue') endFinale();
       } else if (command === 'menu' && (screen === 'select' || screen === 'credits')) {
@@ -416,7 +420,7 @@ function boot({ defs, levels }) {
       loadScene(id, options = {}) {
         const index = typeof id === 'number' ? id : ids.indexOf(id);
         if (index < 0 || index >= levels.length) throw new Error(`Unknown scene ${id}`);
-        show('play', { index, fresh: Boolean(options.fresh) });
+        show('play', { index, fresh: Boolean(options.fresh), act: Boolean(options.act) });
         return play.summary();
       },
       solveWith: (scripts) => play.solveWith(scripts),

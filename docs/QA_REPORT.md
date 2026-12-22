@@ -76,6 +76,8 @@ Severity: blocker (cannot submit or cannot play), major (a judge is likely to no
 
 ## 3. Scene ratings
 
+> **Note, 2026-12-22.** This section describes the first, 18-scene build and is kept as it was written. The game now has 24 scenes. The 20-scene build that followed is covered by `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md`; the four scenes added since then, which make the current 24-scene build, are the subject of the sixth review, `docs/QA_RETEST_6.md`.
+
 "Player actions" counts the non-wait key presses the player has to make. "Slack" is spare beats. "Endings" is distinct solved final layouts (Act III with the tapes locked). The stock `search.mjs` ignores tapes, so its Act III output ("clean exists", 2 to 10 endings) says nothing about the shipped puzzles; the locked figures below come from `tools/design/check.mjs`.
 
 | Scene | Player actions | Slack | Endings | Does the idea survive? | Rating | Why |
@@ -122,6 +124,8 @@ Severity: blocker (cannot submit or cannot play), major (a judge is likely to no
 
 ## 5. PRD compliance
 
+> **Note, 2026-12-22.** This section describes the first, 18-scene build and is kept as it was written. The game now has 24 scenes. The 20-scene build that followed is covered by `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md`; the four scenes added since then, which make the current 24-scene build, are the subject of the sixth review, `docs/QA_RETEST_6.md`.
+
 | PRD item | Status | Note |
 |---|---|---|
 | 4.1 Stage, tiles, objects, 1 to 4 roles, 4 to 16 beats | Met | Enforced in `parseLevel` and tested |
@@ -153,6 +157,8 @@ Severity: blocker (cannot submit or cannot play), major (a judge is likely to no
 | Rules: hosted build reachable | Not verified | F02 |
 
 ## 6. Judge scores
+
+> **Note, 2026-12-22.** This section describes the first, 18-scene build and is kept as it was written. The game now has 24 scenes. The 20-scene build that followed is covered by `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md`; the four scenes added since then, which make the current 24-scene build, are the subject of the sixth review, `docs/QA_RETEST_6.md`.
 
 Scored as a sceptical judge with ten minutes and a pile of other entries.
 

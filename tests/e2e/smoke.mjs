@@ -117,13 +117,13 @@ async function main() {
   };
   /** Waits until the between-takes card is up and waiting for the player. */
   const cardUp = (page) => page.waitForFunction(() => window.__chorus.state().cardUp, null, { timeout: 20000 });
-  /** Waits for the between-takes card, lifts it with Enter and lets the stray-press guard pass. */
+  /** Waits for the between-takes card, lifts it with Enter and lets the short guard after it pass. */
   const nextTake = async (page) => {
     await cardUp(page);
     await page.waitForSelector('.card-take');
     await page.keyboard.press('Enter');
     await waitPhase(page, 'play');
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(150);
   };
   /**
    * Plays the player's roles from the stored solution with real key presses, starting at
@@ -144,6 +144,43 @@ async function main() {
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return inside && (top === el || el.contains(top));
   }, selector);
+  /**
+   * V02: the two status lines wrap only between their parts. Every part is one line high
+   * and stays inside the status column, and no text is left outside a part.
+   */
+  const statusWraps = (page) => page.evaluate(() => {
+    const column = document.querySelector('.track-status').getBoundingClientRect();
+    const problems = [];
+    for (const id of ['take-status', 'beat-status']) {
+      const line = document.getElementById(id);
+      const loose = [...line.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (loose.length) problems.push(`${id}: text outside a part`);
+      const oneLine = parseFloat(getComputedStyle(line).lineHeight) || parseFloat(getComputedStyle(line).fontSize) * 1.45;
+      for (const part of line.querySelectorAll('.seg')) {
+        const box = part.getBoundingClientRect();
+        if (box.height > oneLine * 1.5) problems.push(`${id}: "${part.textContent}" is broken over two lines`);
+        if (box.right > column.right + 0.5) problems.push(`${id}: "${part.textContent}" runs out of the column`);
+      }
+    }
+    return problems;
+  });
+  /**
+   * V02: puts the longest status lines on screen (a tape scene with a par, one beat before
+   * its solved curtain, flubs counted) and checks how they wrap.
+   */
+  const wordy = LEVELS.filter((def) => givenOf(def) > 0 && def.par !== null && def.par !== undefined).sort((x, y) => roles(y) - roles(x) || y.beats - x.beats)[0];
+  const checkStatus = async (page, size) => {
+    await page.evaluate((id) => window.__chorus.loadScene(id), wordy.id);
+    await page.evaluate((scripts) => window.__chorus.solveWith(scripts), wordy.solution);
+    await page.evaluate(() => window.__chorus.skip());
+    await waitPhase(page, 'result');
+    await page.keyboard.press('z');
+    await waitPhase(page, 'play');
+    await page.waitForTimeout(150);
+    assert.match(await page.locator('#take-status').textContent(), /Take \d of \d \+ \d on tape · Role [A-D]/);
+    assert.match(await page.locator('#beat-status').textContent(), /Beat \d+\/\d+ · Your moves \d+ · Par \d+ · \d+ flubs?/, `V02: ${wordy.id} shows every part of the status line`);
+    assert.deepEqual(await statusWraps(page), [], `V02: ${wordy.id}: the status lines wrap only at their separators at ${size}`);
+  };
   /** Waits until a movement key would be played (no card up, the curtain risen). */
   const ready = (page) => page.waitForFunction(() => window.__chorus.state().acceptsMoves, null, { timeout: 20000 });
   /** True when every row of the beat track is wholly in view, inside its panel and the window. */
@@ -202,6 +239,8 @@ async function main() {
     await page.waitForSelector('#screen-play:not([hidden])');
     assert.equal((await state(page)).sceneId, first.id, 'Play opens the first scene');
     await page.waitForSelector('.card-take .slate-prompt');
+    assert.match(await page.locator('.card-take .slate-prompt').textContent(), /Press Enter or Space to begin/, 'V06: the first card names the keys that lift it');
+    assert.equal(await page.locator('.card-act').count(), 0, 'V08: the first act has no title card');
     await page.waitForTimeout(450);
     await shot(page, 'take-card');
     await page.waitForTimeout(2500);
@@ -209,25 +248,27 @@ async function main() {
     assert.ok(await page.locator('#btn-wait').isDisabled(), 'F25: Wait is disabled while the card is up');
 
     assert.ok(await page.locator('#btn-undo').isDisabled() && await page.locator('#btn-retake').isDisabled(), 'N08: Undo and Retake are disabled on the first card');
-    // N02: Space on "press any key to begin" only lifts the card.
+    // N02: Space on the first card only lifts it.
     await page.keyboard.press('Space');
     assert.equal((await state(page)).phase, 'play');
     assert.equal((await state(page)).beat, 0, 'N02: Space on the first card does not spend a beat');
-    for (const key of ['z', 'r', 'p', 'h', 't', 'g', 'Enter']) {
+    // V03: so does every other game key, the movement keys included.
+    for (const key of ['z', 'r', 'p', 'h', 't', 'g', 'Enter', 'ArrowUp', 'ArrowRight', 'w', 'd']) {
       await open(page, first);
       await page.keyboard.press(key);
       const lifted = await state(page);
       assert.equal(lifted.phase, 'play', `N02: ${key} lifts the first card`);
-      assert.equal(lifted.beat, 0, `N02: ${key} does nothing else`);
+      assert.equal(lifted.beat, 0, `V03: ${key} does nothing else`);
+      assert.match(await page.locator('#beat-status').textContent(), /Beat 1\/\d+ · Moves 0/, `V03: ${key} is not counted as a move`);
     }
     await open(page, first);
 
-    // F06: three quick steps at scene start are all played.
+    // F06: once a key has lifted the card, three quick steps are all played.
     const opening = first.solution[givenOf(first)].slice(0, 3);
-    await press(page, opening);
+    await press(page, opening.slice(0, 1) + opening);
     const begun = await state(page);
     assert.equal(begun.phase, 'play');
-    assert.equal(await page.evaluate(() => window.__chorus.session.live), opening, 'F06: no key is swallowed by the card');
+    assert.equal(await page.evaluate(() => window.__chorus.session.live), opening, 'F06: no key after the lifting one is swallowed');
     await page.waitForTimeout(700);
     await shot(page, 'first-scene');
 
@@ -382,7 +423,8 @@ async function main() {
       assert.equal(await page.locator('.card-take').count(), 0, 'R01: the card is gone the moment play resumes');
       assert.equal(lifted.beat, 0, `R01: Space at ${delay} ms is not recorded as a wait`);
       assert.equal(await page.evaluate(() => window.__chorus.session.live), '', 'R01: role B has no beat yet');
-      await page.waitForTimeout(450);
+      // V04: the take is open again 150 ms after the press that lifted the card.
+      await page.waitForTimeout(150);
       await page.keyboard.press('Space');
       assert.equal(await page.evaluate(() => window.__chorus.session.live), 'W', 'with the card gone, Space waits a beat');
     }
@@ -394,9 +436,27 @@ async function main() {
     await page.keyboard.press('ArrowRight');
     assert.equal((await state(page)).phase, 'play');
     assert.equal(await page.evaluate(() => window.__chorus.session.live), '', 'R01: the key that lifts the card is never played');
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(150);
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.evaluate(() => window.__chorus.session.live), 'R');
+    // V04: Enter, then the whole of role B's take at an easy typing pace: nothing is dropped.
+    await load(page, duet);
+    await press(page, duet.solution[0]);
+    await cardUp(page);
+    await page.keyboard.press('Enter');
+    for (const action of duet.solution[1]) {
+      await page.waitForTimeout(150);
+      await page.keyboard.press(KEYS[action]);
+    }
+    assert.equal((await state(page)).status, 'solved', 'V04: a take typed straight after Enter is played whole');
+    // V06: H lifts the between-takes card like Enter and does not hold the take.
+    await load(page, duet);
+    await press(page, duet.solution[0]);
+    await cardUp(page);
+    await page.keyboard.press('h');
+    const heldCard = await state(page);
+    assert.equal(heldCard.phase, 'play', 'V06: H lifts the card between takes');
+    assert.equal(heldCard.beat, 0, 'V06: and does nothing else');
 
     // N03: keys mashed at the end of a take never reach the next role, and a long burst of
     // one key (T01) neither lifts the card nor leaks.
@@ -517,8 +577,9 @@ async function main() {
     await page.waitForTimeout(2400);
     await shot(page, 'tapes-paths');
     // R04: the "on tape" tag of a taped row is not clipped where the stacked layout shows it.
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1200, height: 900 });
     await page.waitForTimeout(200);
+    assert.ok((await page.locator('.track-panel').boundingBox()).y >= (await page.locator('#stage-wrap').boundingBox()).y + 300, 'a 4:3 window keeps the stage above the beat track');
     const heads = await page.evaluate(() => [...document.querySelectorAll('.track-row[data-taped] .track-role')].map((head) => {
       const tag = head.querySelector('.role-state').getBoundingClientRect();
       return { fits: head.scrollWidth <= head.clientWidth, shown: tag.width > 0, inside: tag.right <= head.getBoundingClientRect().right + 0.5 };
@@ -675,6 +736,86 @@ async function main() {
       const { tile } = await state(page);
       assert.ok(tile >= least, `R03: ${tallest.id} has tiles of ${tile}px at ${width}x${height} (at least ${least})`);
     }
+    // V01: a larger window never draws a smaller map. Every large map (11 tiles wide, or 7
+    // or more high) at 1280x800 and at the larger laptop and desktop sizes, all with the
+    // stage beside the HUD. V02: at each size the status lines wrap only between their parts.
+    const largest = LEVELS.filter((def) => def.map[0].length >= 11 || def.map.length >= 7);
+    assert.ok(largest.length >= 5, 'src/levels.js has large maps');
+    const drawn = {};
+    for (const [width, height] of [[1280, 800], [1366, 650], [1280, 900], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      for (const def of largest) {
+        await load(page, def);
+        await page.waitForTimeout(250);
+        const size = `${width}x${height}`;
+        (drawn[def.id] ??= {})[size] = (await state(page)).tile;
+        const boxes = {};
+        for (const [name, selector] of [['stage', '#stage-wrap'], ['top', '.play-top'], ['track', '.track-panel'], ['controls', '.controls']]) boxes[name] = await page.locator(selector).boundingBox();
+        assert.ok(boxes.track.x >= boxes.stage.x + boxes.stage.width, `V01: ${def.id} has the stage beside the beat track at ${size}`);
+        for (const name of ['top', 'track', 'controls']) assert.ok(apart(boxes.stage, boxes[name]), `V01: ${def.id}: the stage and the ${name} do not overlap at ${size}`);
+        assert.ok(apart(boxes.track, boxes.controls) && apart(boxes.top, boxes.track), `V01: ${def.id}: nothing in the side column overlaps at ${size}`);
+        for (const [name, box] of Object.entries(boxes)) {
+          assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 0.5 && box.y + box.height <= height + 0.5, `V01: ${def.id}: the ${name} is inside the window at ${size}`);
+        }
+        assert.ok(await rowsInView(page), `V01: ${def.id}: every row of the beat track is in view at ${size}`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.documentElement.scrollHeight <= window.innerHeight), `V01: ${def.id}: the page does not scroll at ${size}`);
+        assert.deepEqual(await statusWraps(page), [], `V02: ${def.id}: the status lines wrap only at their separators at ${size}`);
+      }
+      if (width === 1440 && WRITE_SHOTS) {
+        await page.waitForTimeout(2200);
+        await shot(page, 'play-1440x900');
+      }
+      await checkStatus(page, `${width}x${height}`);
+    }
+    for (const def of largest) {
+      for (const size of ['1280x900', '1440x900', '1920x1080']) {
+        assert.ok(drawn[def.id][size] >= drawn[def.id]['1280x800'], `V01: ${def.id} is drawn no smaller at ${size} (${drawn[def.id][size]}px) than at 1280x800 (${drawn[def.id]['1280x800']}px)`);
+      }
+    }
+
+    // V08: Acts II and III open with a title card. It waits, no key on it is played, and it
+    // is shown once: when the act is reached by playing on, or from the Scenes page.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const actStarts = LEVELS.map((def, index) => index).filter((index) => index > 0 && LEVELS[index].act !== LEVELS[index - 1].act);
+    assert.ok(actStarts.length >= 2, 'the game has at least three acts');
+    for (const index of actStarts) {
+      const before = LEVELS[index - 1];
+      await page.evaluate((id) => window.__chorus.loadScene(id), before.id);
+      await page.evaluate((scripts) => window.__chorus.solveWith(scripts), before.solution);
+      await page.evaluate(() => window.__chorus.skip());
+      await waitPhase(page, 'result');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.card-act');
+      const opened = await state(page);
+      assert.equal(opened.sceneId, LEVELS[index].id);
+      assert.equal(opened.actUp, true, `V08: act ${LEVELS[index].act} opens with its title card`);
+      assert.match(await page.locator('.card-act .marquee-eyebrow').textContent(), /^Act I+$/);
+      assert.match(await page.locator('.card-act .marquee-title').textContent(), /^[A-Z][a-z]+$/, 'V08: the act has a name');
+      assert.match(await page.locator('.card-act .slate-prompt').textContent(), /Press Enter or Space to go on/);
+      await page.waitForTimeout(1200);
+      assert.equal((await state(page)).actUp, true, 'V08: the title card waits for the player');
+      if (index === actStarts[0]) {
+        await page.waitForTimeout(300);
+        await shot(page, 'act-card');
+      }
+      await page.keyboard.press('ArrowRight');
+      await page.waitForSelector('.card-take');
+      const onFirstCard = await state(page);
+      assert.equal(onFirstCard.phase, 'intro', 'V08: the scene\'s first card follows the title card');
+      assert.equal(onFirstCard.actUp, false);
+      await page.keyboard.press('ArrowRight');
+      const playing = await state(page);
+      assert.equal(playing.phase, 'play');
+      assert.equal(playing.beat, 0, 'V08: neither lifting key is played');
+      // Restarting the scene, or coming back to it from the Scenes page, does not repeat it.
+      await page.keyboard.press('Escape');
+      await page.click('#dlg-menu button[value="scenes"]');
+      await page.waitForSelector('#screen-select:not([hidden]) .scene-card');
+      await page.click(`.scene-card[data-index="${index}"]`);
+      await waitPhase(page, 'intro');
+      assert.equal((await state(page)).actUp, false, 'V08: the title card is shown once');
+      assert.equal(await page.locator('.card-act').count(), 0);
+    }
     // R08: a four-role scene, the docked card and a nudge: every row of the beat track is in view.
     for (const [width, height] of [[1366, 650], [1280, 800]]) {
       await page.setViewportSize({ width, height });
@@ -724,6 +865,14 @@ async function main() {
     await quiet.waitForSelector('#screen-title:not([hidden])');
     await quiet.waitForFunction(() => window.__chorus.attract().still === true);
     await shot(quiet, 'title-reduced-motion');
+    // V08: with reduced motion the act's title card is simply there: no entrance, no pulse.
+    await quiet.evaluate((id) => window.__chorus.loadScene(id, { fresh: true, act: true }), LEVELS.find((def) => def.act === 2).id);
+    await quiet.waitForSelector('.card-act');
+    assert.ok(await quiet.evaluate(() => [document.querySelector('.card-act'), document.querySelector('.card-act .slate-prompt')].every((el) => parseFloat(getComputedStyle(el).animationDuration) < 0.01)), 'V08: the title card does not animate with reduced motion');
+    await quiet.keyboard.press('Space');
+    await quiet.keyboard.press('Space');
+    assert.equal((await state(quiet)).phase, 'play');
+    assert.equal((await state(quiet)).beat, 0);
     await load(quiet, first);
     await playRoles(quiet, first);
     await waitPhase(quiet, 'result');
@@ -900,11 +1049,34 @@ async function main() {
       await big.waitForTimeout(300);
       const { tile } = await state(big);
       assert.ok(tile >= 30, `R03: ${def.id} has tiles of ${tile}px at 390x844`);
+      assert.deepEqual(await statusWraps(big), [], `V02: ${def.id}: the status lines wrap only at their separators at 390x844`);
       if (def.map.length >= 8) {
         await big.waitForTimeout(2200);
         await shot(big, 'mobile-play-390x844');
       }
     }
+    // V02: the longest status lines on the phone.
+    await checkStatus(big, '390x844');
+    // V07: the Scenes page opened from the in-game menu starts at the top, heading in view.
+    // The third scene is the one to play next, as it was in the review.
+    for (const def of LEVELS.slice(0, 2)) {
+      await big.evaluate((id) => window.__chorus.loadScene(id), def.id);
+      await big.evaluate((scripts) => window.__chorus.solveWith(scripts), def.solution);
+      await big.evaluate(() => window.__chorus.skip());
+      await waitPhase(big, 'result');
+    }
+    await open(big, LEVELS[2]);
+    await big.touchscreen.tap(195, 420);
+    await waitPhase(big, 'play');
+    await big.tap('#btn-menu');
+    await big.tap('#dlg-menu button[value="scenes"]');
+    await big.waitForSelector('#screen-select:not([hidden]) .scene-card');
+    await big.waitForTimeout(200);
+    const heading = await big.locator('#screen-select h2').boundingBox();
+    assert.equal(await big.evaluate(() => window.scrollY), 0, 'V07: the Scenes page is not scrolled when it opens from the menu');
+    assert.ok(heading.y >= 0 && heading.y + heading.height <= 844, `V07: the "Scenes" heading is in view (${heading.y}px from the top)`);
+    assert.equal(await big.locator('.scene-card.current').getAttribute('data-index'), '2');
+    assert.ok(await big.evaluate(() => document.activeElement?.classList.contains('current')), 'V07: the scene to play next has the focus');
     // The finale on a phone.
     await big.evaluate((id) => window.__chorus.loadScene(id), last.id);
     await big.evaluate((scripts) => window.__chorus.solveWith(scripts), last.solution);

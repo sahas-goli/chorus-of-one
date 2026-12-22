@@ -421,7 +421,7 @@ describe('input', () => {
       addEventListener: (type, fn) => { handler = fn; },
       removeEventListener: () => { handler = null; },
     };
-    const detach = attachKeyboard({ onCommand: (command, source) => commands.push([command, source]), isBlocked });
+    const detach = attachKeyboard({ onCommand: (command, source, repeat) => commands.push(repeat ? [command, source, 'held'] : [command, source]), isBlocked });
     const press = (init) => {
       const event = { key: '', code: '', target: new FakeElement(), prevented: false, preventDefault() { this.prevented = true; }, ...init };
       handler?.(event);
@@ -445,7 +445,7 @@ describe('input', () => {
     press({ key: 'ArrowLeft', code: 'ArrowLeft', target: new FakeElement(['button']) });
     press({ key: 'm', code: 'KeyM', target: new FakeElement(['input']) });
     press({ key: 't', code: 'KeyT', target: null });
-    assert.deepEqual(commands, [['R', 'keyboard'], ['U', 'keyboard'], ['undo', 'keyboard'], ['L', 'keyboard'], ['tapes', 'keyboard']]);
+    assert.deepEqual(commands, [['R', 'keyboard'], ['U', 'keyboard'], ['undo', 'keyboard', 'held'], ['L', 'keyboard'], ['tapes', 'keyboard']], 'V04: a held Z is passed on marked as held');
     detach();
     press({ key: 'ArrowRight', code: 'ArrowRight' });
     assert.equal(commands.length, 5);

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { parseLevel } from '../src/core/level.js';
 import { createSession, replayFrames } from '../src/core/session.js';
 import {
-  NUDGE_AFTER, SKIP_AFTER, beatTrackModel, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, helpOffer, hintFor,
-  keyToCommand, nextSceneIndex, nudgesOf, pickAttractScene, resumeIndex, roman, runSummary, sceneLabel, swipeDirection, unlockedFlags,
+  ACTS, NUDGE_AFTER, SKIP_AFTER, actCardFor, beatTrackModel, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, helpOffer, hintFor,
+  keyToCommand, nextSceneIndex, nudgesOf, pickAttractScene, resumeIndex, roman, runSummary, sceneLabel, statusLine, swipeDirection, unlockedFlags,
 } from '../src/ui/model.js';
 
 test('keyToCommand maps the keys of PRD section 6', () => {
@@ -107,6 +107,34 @@ test('scenes unlock one at a time, or all at once', () => {
   assert.equal(nextSceneIndex(ids, { a: {} }), 1);
   assert.equal(nextSceneIndex(ids, { a: {}, b: {}, c: {}, d: {} }), 0);
   assert.equal(nextSceneIndex(ids, { b: {} }, true), 0);
+});
+
+test('V08: only the first scene of a later act has a title card', () => {
+  const levels = [{ act: 1 }, { act: 1 }, { act: 2 }, { act: 3 }, { act: 2 }, { act: 4 }];
+  assert.equal(actCardFor(levels, 0), null, 'the first act has none');
+  assert.equal(actCardFor(levels, 1), null);
+  assert.deepEqual(actCardFor(levels, 2), { label: 'Act II', name: 'Props', line: ACTS[2].line });
+  assert.deepEqual(actCardFor(levels, 3), { label: 'Act III', name: 'Tapes', line: ACTS[3].line });
+  assert.equal(actCardFor(levels, 4), null, 'not the second scene of an act');
+  assert.equal(actCardFor(levels, 5), null, 'an act without a name has no card');
+  assert.equal(actCardFor(levels, 9), null);
+  for (const act of Object.values(ACTS)) {
+    assert.match(act.name, /^[A-Z][a-z]+$/);
+    assert.match(act.line, /^[A-Z].*\.$/);
+  }
+});
+
+test('V02: a status line can only wrap at its separators', () => {
+  assert.equal(statusLine([]), '');
+  assert.equal(statusLine(['Beat 1/7']), '<span class="seg">Beat 1/7</span>');
+  assert.equal(
+    statusLine(['<b>Take 1</b> of 2', '', 'Role B', null, '2 flubs']),
+    '<span class="seg"><b>Take 1</b> of 2 ·</span> <span class="seg">Role B ·</span> <span class="seg">2 flubs</span>',
+  );
+  // No text is left outside a part, and the visible text is unchanged.
+  const html = statusLine(['Beat 7/13', 'Your moves 10', 'Par 13', '2 flubs']);
+  assert.equal(html.replace(/<span class="seg">[^<]*<\/span>/g, '').trim(), '');
+  assert.equal(html.replace(/<[^>]+>/g, ''), 'Beat 7/13 · Your moves 10 · Par 13 · 2 flubs');
 });
 
 test('acts, labels and numerals', () => {

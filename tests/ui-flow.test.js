@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLevel } from '../src/core/level.js';
 import {
-  BURST_GAP_MS, KEY_GUARD_MS, POSE_MS, PlayFlow, REPLAY_PACE_MS, listLetters, openingPace, playerPar, ribbonKinds, soloTapeRun, tapePaths, tapeRoutes, tapeSteps,
+  BURST_GAP_MS, KEY_GUARD_MS, LIFT_GUARD_MS, POSE_MS, PlayFlow, REPLAY_PACE_MS, listLetters, openingPace, playerPar, ribbonKinds, soloTapeRun, tapePaths, tapeRoutes, tapeSteps,
 } from '../src/ui/flow.js';
 
 /** A clock whose timers fire only when the test advances it. */
@@ -150,11 +150,72 @@ describe('intro card', () => {
     assert.equal(flow.session.beat, 0);
   });
 
-  test('F06: a step that lifts the card is played, not eaten', () => {
+  test('V03: a step that lifts the first card is not played; the next press is, at once', () => {
+    for (const command of ['U', 'D', 'L', 'R']) {
+      const { flow, host } = setup(SOLO);
+      flow.command(command);
+      assert.equal(flow.phase, 'play', command);
+      assert.equal(host.cardKind, null, command);
+      assert.equal(flow.session.live, '', `${command} only lifts the card`);
+      assert.equal(flow.session.steps, 0, `${command} is not counted as a move`);
+    }
+    // F06: nothing after the lifting press is swallowed, however fast it comes.
     const { flow } = setup(SOLO);
-    play(flow, 'RRW');
+    play(flow, 'RRRW');
     assert.equal(flow.session.live, 'RRW');
     assert.deepEqual([flow.session.state.actors[0].x, flow.session.state.actors[0].y], [3, 1]);
+  });
+
+  test('V04: a held key (auto-repeat) never lifts a card', () => {
+    const first = setup(SOLO);
+    for (const command of ['undo', 'R', 'W', 'continue']) first.flow.command(command, 'keyboard', true);
+    assert.equal(first.flow.phase, 'intro');
+    assert.equal(first.host.cardKind, 'take');
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    untilCard(clock, host, 'take');
+    clock.advance(1000);
+    for (const command of ['undo', 'R', 'W', 'continue']) flow.command(command, 'keyboard', true);
+    assert.equal(flow.phase, 'interlude');
+    assert.equal(flow.session.liveRole, 1, 'a held Z does not go back a role behind the card');
+    // During play a held Z still undoes beat after beat.
+    play(flow, ['next', 'W', 'W']);
+    flow.command('undo', 'keyboard', true);
+    flow.command('undo', 'keyboard', true);
+    assert.equal(flow.session.live, '');
+  });
+
+  test('V08: an act\'s title card comes before the first card and plays nothing', () => {
+    const actCard = { label: 'Act II', name: 'Props', line: 'Crates, plates and tight timing.' };
+    const { flow, host, clock } = setup(SOLO, { actCard });
+    assert.equal(flow.phase, 'intro');
+    assert.equal(host.cardKind, 'act');
+    assert.deepEqual(host.cardInfo, actCard);
+    assert.equal(flow.summary().actUp, true);
+    assert.match(host.announced[0], /Act II: Props\. Crates, plates and tight timing\. Press Enter to go on\./);
+    clock.advance(60000);
+    assert.equal(host.cardKind, 'act', 'it waits for the player');
+    flow.command('R', 'keyboard', true);
+    assert.equal(host.cardKind, 'act', 'a held key does not lift it');
+    flow.command('R');
+    assert.equal(flow.phase, 'intro');
+    assert.equal(flow.summary().actUp, false);
+    assert.equal(host.cardKind, 'take', 'the scene\'s first card follows');
+    assert.equal(host.cardInfo.first, true);
+    assert.equal(flow.session.live, '');
+    flow.command('R');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.live, '', 'neither lifting press is played');
+    flow.command('R');
+    assert.equal(flow.session.live, 'R');
+    // On a touch screen the card is announced with "Tap"; without the option there is no card.
+    const touch = setup(SOLO, { actCard, isTouch: () => true });
+    assert.match(touch.host.announced[0], /Tap to go on\./);
+    touch.flow.command('tap', 'touch');
+    touch.flow.command('tap', 'touch');
+    assert.equal(touch.flow.phase, 'play');
+    assert.equal(touch.flow.session.live, '');
+    assert.equal(setup(SOLO).flow.summary().actUp, false);
   });
 
   test('N02: Space and every other non-step key only lift the first card', () => {
@@ -241,6 +302,8 @@ describe('playing a take', () => {
     assert.deepEqual(host.exits, []);
     flow.resume();
     flow.command('R');
+    assert.equal(flow.phase, 'play');
+    flow.command('R');
     assert.equal(flow.session.live, 'R');
   });
 
@@ -269,7 +332,7 @@ describe('playing a take', () => {
   test('a crate push is heard', () => {
     const level = parseLevel({ id: 'c', beats: 4, map: ['#####', '#1o.#', '#..x#', '#####'] });
     const { flow, host } = setup(level);
-    play(flow, 'R');
+    play(flow, ['continue', 'R']);
     assert.ok(host.sounds.includes('push'));
   });
 
@@ -425,6 +488,54 @@ describe('between takes', () => {
     assert.equal(flow.session.live, 'R', 'the next deliberate step is');
     flow.command('R');
     assert.equal(flow.session.live, 'RR', 'and once the take has begun nothing is held back');
+  });
+
+  test('V04: a step 120 ms or more after the press that lifts the card is played', () => {
+    assert.ok(LIFT_GUARD_MS <= 120);
+    for (const [command, source] of [['continue', 'keyboard'], ['W', 'keyboard'], ['tap', 'touch'], ['tap', 'mouse'], ['R', 'keyboard'], ['hold', 'keyboard']]) {
+      for (const after of [0, 60, LIFT_GUARD_MS - 1, LIFT_GUARD_MS, 120, 200, 300, 450]) {
+        const { flow, host, clock } = setup(DOOR);
+        play(flow, ['continue', ...'RRRRW']);
+        untilCard(clock, host, 'take');
+        clock.advance(1000);
+        flow.command(command, source);
+        assert.equal(flow.phase, 'play', `${command} lifts the card`);
+        clock.advance(after);
+        flow.command('R');
+        assert.equal(flow.session.live, after >= LIFT_GUARD_MS ? 'R' : '', `a step ${after} ms after ${command}`);
+        // Whatever happened to that step, the take is not held up any longer.
+        clock.advance(LIFT_GUARD_MS);
+        flow.command('D');
+        assert.equal(flow.session.live.length, after >= LIFT_GUARD_MS ? 2 : 1);
+      }
+    }
+  });
+
+  test('V04: Enter and six steps 230 ms apart are all played', () => {
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    untilCard(clock, host, 'take');
+    clock.advance(800);
+    flow.command('continue');
+    for (const key of 'RWWWW') {
+      clock.advance(230);
+      flow.command(key);
+    }
+    assert.equal(flow.session.status, 'solved');
+  });
+
+  test('V06: H and T lift the between-takes card like Enter, once it is up', () => {
+    for (const command of ['hold', 'tapes']) {
+      const { flow, host, clock } = setup(DOOR);
+      play(flow, ['continue', ...'RRRRW', command]);
+      assert.equal(flow.phase, 'interlude', `${command} does nothing before the card is up`);
+      untilCard(clock, host, 'take');
+      flow.command(command);
+      assert.equal(flow.phase, 'play', command);
+      assert.equal(host.cardKind, null);
+      assert.equal(flow.session.liveRole, 1);
+      assert.equal(flow.session.live, '', `${command} only lifts the card`);
+    }
   });
 
   test('keys typed past the last beat are dropped, not played as the next role', () => {
@@ -1025,7 +1136,7 @@ describe('test hook and read-outs', () => {
     assert.equal(flow.phase, 'play');
     assert.deepEqual(flow.summary(), {
       phase: 'play', mode: 'play', liveRole: 0, given: 0, beat: 2, status: 'playing', ribbons: null, flubs: 0, steps: 2, paused: false,
-      fails: 0, nudgesShown: 0, cardUp: false, acceptsMoves: true,
+      fails: 0, nudgesShown: 0, cardUp: false, actUp: false, acceptsMoves: true,
     });
     const tape = setup(TAPE);
     tape.flow.solveWith(['RRRW', 'WW']);

@@ -21,8 +21,15 @@ export const PHASES = Object.freeze(['idle', 'intro', 'play', 'interlude', 'stuc
 const HOLD = Symbol('hold');
 const REHEARSE = ['undo', 'retake', 'prev'];
 const STEPS = ['U', 'D', 'L', 'R'];
-/** After a between-takes card is skipped, stray presses are ignored for this long. */
-const GUARD_MS = 400;
+/** Commands that lift a card and do nothing else, whatever the card. */
+const LIFTS = ['continue', 'hold', 'tapes'];
+
+/**
+ * After a between-takes card is lifted, a press that follows the lifting press (or another
+ * dropped press) more closely than this is dropped too: it is the same press bouncing, or
+ * the rest of a burst. A press 120 ms after the one that lifted the card is played.
+ */
+export const LIFT_GUARD_MS = 100;
 
 /**
  * Keys typed ahead must not leak into the next take: after a take's last beat, steps are
@@ -33,8 +40,8 @@ const GUARD_MS = 400;
  */
 export const KEY_GUARD_MS = 350;
 /**
- * Presses closer together than this are one burst (a key being mashed). A burst that began
- * before the card was lifted neither lifts it nor reaches the new take, however long it runs.
+ * While the card is up, steps closer together than this are one burst (a key being
+ * mashed), and a burst never lifts the card, however long it runs.
  */
 export const BURST_GAP_MS = 180;
 
@@ -166,9 +173,11 @@ export class PlayFlow {
    *   shown so far, from an earlier visit to the scene
    * @param {() => boolean} [options.isTouch] the player is on a touch screen: name buttons,
    *   not keys
+   * @param {{label: string, name: string, line: string}} [options.actCard] the title card
+   *   of the act this scene opens, shown before the scene's first card
    */
-  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null, nudges = [], help = null, isTouch = () => false }) {
-    Object.assign(this, { level, host, clock, isReduced, isLast, label, nudges, isTouch });
+  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null, nudges = [], help = null, isTouch = () => false, actCard = null }) {
+    Object.assign(this, { level, host, clock, isReduced, isLast, label, nudges, isTouch, actCard });
     this.help = { fails: help?.fails ?? 0, shown: Math.min(help?.shown ?? 0, nudges.length) };
     this.cardAt = null;
     this.routes = { key: null, paths: [] };
@@ -194,7 +203,7 @@ export class PlayFlow {
     this.paused = false;
     this.run = null;
     this.cardUp = false;
-    this.guardUntil = -Infinity;
+    this.actUp = false;
     this.guarding = false;
     this.lastPressAt = -Infinity;
   }
@@ -325,7 +334,10 @@ export class PlayFlow {
 
   /* ----------------------------------------------------------- start */
 
-  /** Shows the scene's first card; it stays until a key or a tap. */
+  /**
+   * Shows the scene's first card; it stays until a key or a tap. When the scene opens an
+   * act, the act's title card comes first and waits in the same way.
+   */
   start() {
     this.begin(this.introSequence());
   }
@@ -334,6 +346,14 @@ export class PlayFlow {
     this.host.snap(this.session.state);
     this.host.curtain(0, 0);
     this.setPhase('intro');
+    if (this.actCard) {
+      this.host.card('act', this.actCard);
+      this.host.sound('overture');
+      this.host.announce(`${this.actCard.label}: ${this.actCard.name}. ${this.actCard.line} ${this.isTouch() ? 'Tap' : 'Press Enter'} to go on.`);
+      this.actUp = true;
+      yield HOLD;
+      this.actUp = false;
+    }
     const card = this.takeCard(true);
     this.host.card('take', card);
     this.host.sound('clapper');
@@ -385,9 +405,12 @@ export class PlayFlow {
    * @param {string} command U, D, L, R, W, undo, retake, prev, hold, continue, tapes, nudge
    *   or tap
    * @param {string} [source] 'keyboard', 'touch', 'mouse' or 'pointer'
+   * @param {boolean} [repeat] the press is the auto-repeat of a held key
    */
-  command(command, source = 'keyboard') {
+  command(command, source = 'keyboard', repeat = false) {
     if (this.phase === 'idle' || this.paused) return;
+    // A held key never lifts a card.
+    if (repeat && (this.phase === 'intro' || this.phase === 'interlude')) return;
     if (REHEARSE.includes(command)) {
       this.rehearse(command);
       return;
@@ -400,11 +423,11 @@ export class PlayFlow {
     const tap = command === 'tap';
     switch (this.phase) {
       case 'play':
-        // Presses that arrive just after a card was lifted, or in the same burst of presses
-        // as the one that lifted it, belonged to the card, not the take.
+        // A press that comes right on the heels of the one that lifted a between-takes card
+        // belonged to the card, not the take. The guard ends with the first gap.
         if ((isMove || tap) && this.guarding) {
           const now = this.clock.now();
-          if (this.session.beat === 0 && (now < this.guardUntil || now - this.lastPressAt < BURST_GAP_MS)) {
+          if (now - this.lastPressAt < LIFT_GUARD_MS) {
             this.lastPressAt = now;
             break;
           }
@@ -415,32 +438,28 @@ export class PlayFlow {
         else if (command === 'hold') this.hold();
         else if (command === 'tapes') this.watchTapes();
         break;
-      case 'intro': {
-        // Any key or tap lifts the first card. Only a step (arrows, WASD) is also played,
-        // and never on a restored rehearsal: nothing on this card may alter a saved take.
-        const playIt = STEPS.includes(command) && !this.restored;
+      case 'intro':
+        // The first card of a scene (and an act's title card before it) is lifted by Enter,
+        // Space, a tap or any other game key. The press that lifts it is never played, the
+        // same as on the card between takes: play starts with the press after that.
         this.release();
-        if (playIt && this.phase === 'play') this.act(command);
         break;
-      }
       case 'interlude': {
         // The between-takes card stays until the player lifts it, and the press that lifts
         // it is never played, so nothing can be recorded while the card is in view.
         // Nothing touches the card before it is on screen, so keys typed past the end of a
-        // take never become the first beats of the next role. Once it is up, Enter, Space
-        // or a tap lift it at once. A step lifts it only when it is deliberate: the card
-        // has been up for a moment and the step is not part of a burst that began earlier.
-        if (!(isMove || tap || command === 'continue')) break;
+        // take never become the first beats of the next role. Once it is up, Enter, Space,
+        // a tap, H or T lift it at once. A step lifts it only when it is deliberate: the
+        // card has been up for a moment and the step is not part of a burst.
+        if (!(isMove || tap || LIFTS.includes(command))) break;
         const now = this.clock.now();
         const burst = now - this.lastPressAt < BURST_GAP_MS;
         this.lastPressAt = now;
         if (!this.cardUp) break;
-        const step = STEPS.includes(command);
-        if (step && (this.typedAhead() || burst)) break;
-        // After Enter, Space or a tap, stray presses are dropped for a moment; after a
-        // step only the rest of its own burst is.
+        if (STEPS.includes(command) && (this.typedAhead() || burst)) break;
+        // Only the lifting press itself, and any press right on its heels, is kept out of
+        // the new take (see LIFT_GUARD_MS).
         this.guarding = true;
-        this.guardUntil = step ? now : now + GUARD_MS;
         this.release();
         break;
       }
@@ -967,8 +986,10 @@ export class PlayFlow {
       nudgesShown: this.help.shown,
       // True while a between-takes card is up and waiting to be lifted.
       cardUp: this.cardUp,
+      // True while an act's title card is up, before the scene's first card.
+      actUp: this.actUp,
       // True when a movement key would be played (a between-takes card has to be lifted first).
-      acceptsMoves: this.phase === 'play' || this.phase === 'intro',
+      acceptsMoves: this.phase === 'play',
     };
   }
 

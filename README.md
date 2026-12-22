@@ -29,9 +29,12 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 | Retake this role | R | Retake button |
 | Go back a role (clears that role's take; undo restores it) | P | Prev role button |
 | Ask for a nudge (offered after two failed curtains) | N | Nudge button |
-| Continue | Enter | Tap |
+| Lift a card (an act's title, a scene's first card, the card between takes) | Enter or Space | Tap |
+| Continue from the result card | Enter | Next scene button |
 | Watch the tapes / show their paths | T / G | Buttons |
 | Menu / mute | Esc / M | Buttons |
+
+The press that lifts a card is never played as a move, so a card can be lifted with any game key without spending a beat. Acts II and III open with a short title card.
 
 Settings include sound, reduced motion, reset progress and "unlock all scenes" (for judges short of time).
 
@@ -61,7 +64,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Development plan | `docs/PLAN.md` |
 | Automated tests | `tests/` (unit and scene tests), `tests/e2e/smoke.mjs` (browser) |
 | Coverage report | `docs/coverage/` |
-| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` (fourth review, with the developer response) |
+| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md` (fourth and fifth reviews, each with the developer response), `docs/QA_RETEST_6.md` (sixth review: blind play of the four newest scenes; findings W01 to W11 are open except W04 and W12) |
 | Which agent did what | `docs/AGENT_LOG.md` |
 | Playable build | This folder is the build: open `index.html` through any static server |
 | Build and run instructions | This file |

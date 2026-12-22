@@ -8,7 +8,8 @@ const INTERACTIVE = 'button, a, input, select, textarea, summary, [role="button"
 
 /**
  * @param {object} options
- * @param {(command: string, source: 'keyboard'|'touch'|'mouse') => void} options.onCommand
+ * @param {(command: string, source: 'keyboard'|'touch'|'mouse', repeat?: boolean) => void} options.onCommand
+ *   repeat is true for the auto-repeat of a held key (only undo repeats)
  * @param {() => boolean} options.isBlocked true while a dialog is open
  */
 export function attachKeyboard({ onCommand, isBlocked }) {
@@ -27,7 +28,7 @@ export function attachKeyboard({ onCommand, isBlocked }) {
       return;
     }
     event.preventDefault();
-    onCommand(command, 'keyboard');
+    onCommand(command, 'keyboard', Boolean(event.repeat));
   };
   window.addEventListener('keydown', handler);
   return () => window.removeEventListener('keydown', handler);

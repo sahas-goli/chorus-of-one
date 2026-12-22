@@ -208,6 +208,39 @@ export function sceneLabel(levels, index) {
 }
 
 /**
+ * The acts: a one-word name and what the act is about. The Scenes page shows both under
+ * the act's number; the title card of Acts II and III shows them when the act begins.
+ */
+export const ACTS = Object.freeze({
+  1: Object.freeze({ name: 'Rehearsal', line: 'Marks, takes and held doors.' }),
+  2: Object.freeze({ name: 'Props', line: 'Crates, plates and tight timing.' }),
+  3: Object.freeze({ name: 'Tapes', line: 'Locked takes you can only get in the way of.' }),
+});
+
+/**
+ * The title card for the act that the scene at `index` opens, or null: only the first scene
+ * of an act has one, and the first act does not (the game's own title stands in for it).
+ * @returns {{label: string, name: string, line: string}|null}
+ */
+export function actCardFor(levels, index) {
+  const groups = groupByAct(levels);
+  const at = groups.findIndex((group) => group.scenes[0].index === index);
+  const act = at > 0 ? ACTS[groups[at].act] : null;
+  return act ? { label: `Act ${roman(groups[at].act)}`, name: act.name, line: act.line } : null;
+}
+
+/**
+ * Joins the parts of a status line with " · " so that the line can only wrap between
+ * parts: each part is a span that does not wrap, and the dot stays at the end of the part
+ * before the break. Empty parts are left out. The parts are HTML.
+ * @param {string[]} parts
+ */
+export function statusLine(parts) {
+  const shown = parts.filter(Boolean);
+  return shown.map((part, i) => `<span class="seg">${part}${i < shown.length - 1 ? ' ·' : ''}</span>`).join(' ');
+}
+
+/**
  * The hint line for a scene: its optional `hint`, falling back to the stage direction. A
  * hint that names keys has a `hintTouch` twin, used when the player is on a touch screen.
  */
