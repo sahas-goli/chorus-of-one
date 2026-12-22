@@ -1,0 +1,1196 @@
+/**
+ * Canvas drawing: the proscenium, the stage floor, set pieces, actors, lights and curtains.
+ * Everything is drawn procedurally; there are no image assets.
+ */
+import { tileAt, isDoor, isPlate } from '../core/level.js';
+import { DOOR_STYLES, ROLE_STYLES, roleStyle } from './theme.js';
+import { clamp, easeInOutCubic, easeOutBack, lerp } from './anim.js';
+
+const TAU = Math.PI * 2;
+const CURTAIN = { deep: '#4a0a13', dark: '#6e121c', mid: '#a81f2b', light: '#d2434c' };
+const GOLD = '#e3bd62';
+const GOLD_DARK = '#8f6b1f';
+
+/** Deterministic 0..1 noise for board joints and tints. */
+function hash(x, y) {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function roundedPoly(ctx, pts, r) {
+  const n = pts.length;
+  ctx.beginPath();
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const start = mid(pts[n - 1], pts[0]);
+  ctx.moveTo(start[0], start[1]);
+  for (let i = 0; i < n; i += 1) {
+    const next = pts[(i + 1) % n];
+    const m = mid(pts[i], next);
+    ctx.arcTo(pts[i][0], pts[i][1], m[0], m[1], r);
+    ctx.lineTo(m[0], m[1]);
+  }
+  ctx.closePath();
+}
+
+/** Draws a door/plate symbol centred on (cx, cy): circle, triangle or square. */
+export function drawSymbol(ctx, symbol, cx, cy, r) {
+  ctx.beginPath();
+  if (symbol === 'circle') {
+    ctx.arc(cx, cy, r, 0, TAU);
+  } else if (symbol === 'triangle') {
+    ctx.moveTo(cx, cy - r * 1.1);
+    ctx.lineTo(cx + r * 1.05, cy + r * 0.8);
+    ctx.lineTo(cx - r * 1.05, cy + r * 0.8);
+    ctx.closePath();
+  } else {
+    ctx.rect(cx - r * 0.88, cy - r * 0.88, r * 1.76, r * 1.76);
+  }
+  ctx.fill();
+}
+
+/* ------------------------------------------------------------------ actors */
+
+function bodyPath(ctx, shape, T, w, h, by) {
+  const top = by - h;
+  if (shape === 'circle') {
+    ctx.beginPath();
+    ctx.ellipse(0, by - h / 2, w / 2, h / 2, 0, 0, TAU);
+  } else if (shape === 'square') {
+    roundRect(ctx, -w * 0.46, top + T * 0.02, w * 0.92, h - T * 0.02, T * 0.09);
+  } else if (shape === 'triangle') {
+    roundedPoly(ctx, [[0, top - T * 0.08], [w * 0.6, by], [-w * 0.6, by]], T * 0.07);
+  } else {
+    roundedPoly(ctx, [[0, top - T * 0.06], [w * 0.58, by - h * 0.5], [0, by + T * 0.04], [-w * 0.58, by - h * 0.5]], T * 0.05);
+  }
+}
+
+function drawHat(ctx, hat, T, hy) {
+  const lw = Math.max(1, T * 0.03);
+  ctx.lineWidth = lw;
+  ctx.lineJoin = 'round';
+  if (hat === 'tophat') {
+    ctx.fillStyle = '#43365a';
+    ctx.strokeStyle = '#17101f';
+    ctx.beginPath();
+    ctx.rect(-T * 0.125, hy - T * 0.27, T * 0.25, T * 0.24);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d2434c';
+    ctx.fillRect(-T * 0.125, hy - T * 0.11, T * 0.25, T * 0.05);
+    ctx.fillStyle = '#43365a';
+    roundRect(ctx, -T * 0.21, hy - T * 0.055, T * 0.42, T * 0.06, T * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(-T * 0.1, hy - T * 0.25, T * 0.04, T * 0.13);
+  } else if (hat === 'bicorne') {
+    ctx.fillStyle = '#26365c';
+    ctx.strokeStyle = '#0e1630';
+    ctx.beginPath();
+    ctx.moveTo(-T * 0.31, hy + T * 0.01);
+    ctx.quadraticCurveTo(0, hy - T * 0.4, T * 0.31, hy + T * 0.01);
+    ctx.quadraticCurveTo(0, hy - T * 0.1, -T * 0.31, hy + T * 0.01);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = GOLD;
+    ctx.beginPath();
+    ctx.moveTo(-T * 0.27, hy - T * 0.005);
+    ctx.quadraticCurveTo(0, hy - T * 0.11, T * 0.27, hy - T * 0.005);
+    ctx.stroke();
+    ctx.fillStyle = '#f4ecd8';
+    ctx.beginPath();
+    ctx.arc(0, hy - T * 0.14, T * 0.04, 0, TAU);
+    ctx.fill();
+  } else if (hat === 'jester') {
+    const prong = (sign, fill) => {
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = '#3d0f22';
+      ctx.beginPath();
+      ctx.moveTo(sign * T * 0.02, hy + T * 0.02);
+      ctx.quadraticCurveTo(sign * T * 0.1, hy - T * 0.22, sign * T * 0.31, hy - T * 0.24);
+      ctx.quadraticCurveTo(sign * T * 0.22, hy - T * 0.08, sign * T * 0.17, hy + T * 0.04);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.arc(sign * T * 0.32, hy - T * 0.25, T * 0.045, 0, TAU);
+      ctx.fill();
+    };
+    prong(-1, '#c62f47');
+    prong(1, '#f4ecd8');
+  } else {
+    ctx.fillStyle = '#f2ca4f';
+    ctx.strokeStyle = GOLD_DARK;
+    ctx.beginPath();
+    ctx.moveTo(-T * 0.17, hy + T * 0.01);
+    ctx.lineTo(-T * 0.21, hy - T * 0.22);
+    ctx.lineTo(-T * 0.09, hy - T * 0.11);
+    ctx.lineTo(0, hy - T * 0.27);
+    ctx.lineTo(T * 0.09, hy - T * 0.11);
+    ctx.lineTo(T * 0.21, hy - T * 0.22);
+    ctx.lineTo(T * 0.17, hy + T * 0.01);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d2434c';
+    ctx.beginPath();
+    ctx.arc(0, hy - T * 0.07, T * 0.035, 0, TAU);
+    ctx.fill();
+  }
+}
+
+const FACE = {
+  circle: { eye: 0.64, gap: 0.1, badge: 0.27, hat: 0.03, font: 0.21 },
+  square: { eye: 0.68, gap: 0.11, badge: 0.28, hat: 0.03, font: 0.21 },
+  triangle: { eye: 0.56, gap: 0.075, badge: 0.2, hat: -0.02, font: 0.2 },
+  diamond: { eye: 0.66, gap: 0.085, badge: 0.34, hat: 0.0, font: 0.19 },
+};
+const LOOK = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
+
+function drawActorOnce(ctx, T, style, facing) {
+  const w = T * 0.56;
+  const h = T * 0.5;
+  const by = -T * 0.04;
+  const face = FACE[style.shape];
+  if (style.shape !== 'diamond') {
+    ctx.fillStyle = '#24161a';
+    ctx.beginPath();
+    ctx.ellipse(-T * 0.11, by + T * 0.015, T * 0.075, T * 0.04, 0, 0, TAU);
+    ctx.ellipse(T * 0.11, by + T * 0.015, T * 0.075, T * 0.04, 0, 0, TAU);
+    ctx.fill();
+  }
+  const fill = ctx.createLinearGradient(0, by - h, 0, by);
+  fill.addColorStop(0, style.light);
+  fill.addColorStop(0.45, style.colour);
+  fill.addColorStop(1, style.dark);
+  bodyPath(ctx, style.shape, T, w, h, by);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, T * 0.035);
+  ctx.strokeStyle = '#2b1820';
+  ctx.stroke();
+  const [lx, ly] = LOOK[facing] ?? LOOK.D;
+  const ey = by - h * face.eye + ly * T * 0.02;
+  ctx.fillStyle = '#2b1820';
+  ctx.beginPath();
+  ctx.arc(-T * face.gap + lx * T * 0.035, ey, T * 0.038, 0, TAU);
+  ctx.arc(T * face.gap + lx * T * 0.035, ey, T * 0.038, 0, TAU);
+  ctx.fill();
+  ctx.font = `800 ${Math.max(7, T * face.font)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(style.letter, 0, by - h * face.badge + T * 0.01);
+  drawHat(ctx, style.hat, T, by - h + T * face.hat);
+}
+
+/**
+ * Draws one role's character with its feet at (cx, footY). `T` is the tile size.
+ * @param {object} [o] { ghost, facing, time, wobble, hop, squash, reduced }
+ */
+export function drawActor(ctx, cx, footY, T, role, o = {}) {
+  const style = roleStyle(role);
+  const { ghost = false, facing = 'D', time = 0, wobble = 0, hop = 0, squash = 0, reduced = false } = o;
+  ctx.save();
+  ctx.translate(cx, footY - hop);
+  if (wobble) ctx.rotate(wobble);
+  if (squash) ctx.scale(1 + squash, 1 - squash);
+  if (ghost) {
+    const base = ctx.globalAlpha;
+    const shift = reduced ? T * 0.06 : Math.sin(time / 240 + role * 1.7) * T * 0.07;
+    ctx.globalAlpha = base * 0.3;
+    ctx.save();
+    ctx.translate(shift, 0);
+    drawActorOnce(ctx, T, style, facing);
+    ctx.restore();
+    ctx.globalAlpha = base * 0.8;
+    drawActorOnce(ctx, T, style, facing);
+  } else {
+    drawActorOnce(ctx, T, style, facing);
+  }
+  ctx.restore();
+}
+
+/** Draws a role portrait into a small square canvas (HUD chips, cards). */
+export function drawAvatar(canvas, role, cssSize = 30) {
+  const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
+  canvas.width = Math.round(cssSize * dpr);
+  canvas.height = Math.round(cssSize * dpr);
+  canvas.style.width = `${cssSize}px`;
+  canvas.style.height = `${cssSize}px`;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssSize, cssSize);
+  drawActor(ctx, cssSize / 2, cssSize * 0.93, cssSize * 1.08, role);
+}
+
+/* ---------------------------------------------------------------- curtains */
+
+function foldGradient(ctx, x0, x1, folds) {
+  const g = ctx.createLinearGradient(x0, 0, x1, 0);
+  for (let i = 0; i < folds; i += 1) {
+    const a = i / folds;
+    const span = 1 / folds;
+    g.addColorStop(a, CURTAIN.deep);
+    g.addColorStop(a + span * 0.4, CURTAIN.mid);
+    g.addColorStop(a + span * 0.58, CURTAIN.light);
+    g.addColorStop(a + span * 0.8, CURTAIN.dark);
+    g.addColorStop(Math.min(1, a + span * 0.999), CURTAIN.deep);
+  }
+  return g;
+}
+
+/**
+ * Draws the two main curtains. amount 0 = closed, 1 = fully open (gathered at the sides).
+ */
+export function drawCurtains(ctx, open, amount, time = 0, reduced = false) {
+  const half = open.w / 2;
+  const gather = clamp(open.w * 0.055, 12, 64);
+  const t = easeInOutCubic(clamp(amount));
+  const w = lerp(half + 1, gather, t);
+  const folds = Math.max(4, Math.round(half / clamp(open.w * 0.06, 22, 60)));
+  const sway = reduced ? 0 : Math.sin(time / 900) * 1.2 * (1 - Math.abs(t - 0.5) * 2 > 0 ? 1 : 0.3);
+  const hem = clamp(open.h * 0.018, 3, 7);
+  for (const side of [-1, 1]) {
+    const x0 = side < 0 ? open.x : open.x + open.w - w;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, open.y, w, open.h);
+    ctx.clip();
+    ctx.fillStyle = foldGradient(ctx, x0 + sway, x0 + w + sway, folds);
+    ctx.fillRect(x0, open.y, w, open.h);
+    const shade = ctx.createLinearGradient(0, open.y, 0, open.y + open.h);
+    shade.addColorStop(0, 'rgba(10,0,4,0.55)');
+    shade.addColorStop(0.25, 'rgba(10,0,4,0.08)');
+    shade.addColorStop(0.8, 'rgba(10,0,4,0.05)');
+    shade.addColorStop(1, 'rgba(10,0,4,0.4)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(x0, open.y, w, open.h);
+    ctx.fillStyle = GOLD_DARK;
+    ctx.fillRect(x0, open.y + open.h - hem * 2.2, w, hem * 0.8);
+    ctx.fillStyle = GOLD;
+    ctx.fillRect(x0, open.y + open.h - hem * 2.2, w, hem * 0.35);
+    ctx.restore();
+    if (w < half) {
+      const edge = side < 0 ? x0 + w : x0;
+      const cast = ctx.createLinearGradient(edge, 0, edge + side * -18, 0);
+      cast.addColorStop(0, 'rgba(0,0,0,0.45)');
+      cast.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = cast;
+      ctx.fillRect(side < 0 ? edge : edge - 18, open.y, 18, open.h);
+    }
+  }
+  if (w >= half - 2) {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(open.x + half - 1, open.y, 2, open.h);
+  }
+}
+
+function drawValance(ctx, open, depth) {
+  const band = depth * 0.5;
+  const count = Math.max(3, Math.round(open.w / (depth * 2.6)));
+  const sw = open.w / count;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(open.x, open.y, open.w, depth * 1.3);
+  ctx.clip();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = depth * 0.35;
+  ctx.shadowOffsetY = depth * 0.12;
+  ctx.fillStyle = foldGradient(ctx, open.x, open.x + open.w, count * 3);
+  ctx.beginPath();
+  ctx.moveTo(open.x, open.y);
+  ctx.lineTo(open.x, open.y + band);
+  for (let i = 0; i < count; i += 1) {
+    const x = open.x + i * sw;
+    ctx.quadraticCurveTo(x + sw / 2, open.y + depth * 1.45, x + sw, open.y + band);
+  }
+  ctx.lineTo(open.x + open.w, open.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  const shade = ctx.createLinearGradient(0, open.y, 0, open.y + depth);
+  shade.addColorStop(0, 'rgba(10,0,4,0.5)');
+  shade.addColorStop(1, 'rgba(10,0,4,0)');
+  ctx.fillStyle = shade;
+  ctx.fill();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = Math.max(1.5, depth * 0.07);
+  ctx.beginPath();
+  ctx.moveTo(open.x, open.y + band);
+  for (let i = 0; i < count; i += 1) {
+    const x = open.x + i * sw;
+    ctx.quadraticCurveTo(x + sw / 2, open.y + depth * 1.45, x + sw, open.y + band);
+  }
+  ctx.stroke();
+  ctx.fillStyle = GOLD;
+  for (let i = 1; i < count; i += 1) {
+    ctx.beginPath();
+    ctx.arc(open.x + i * sw, open.y + band + depth * 0.1, Math.max(2, depth * 0.09), 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------- proscenium */
+
+function frameMetrics(W, H) {
+  const f = clamp(Math.min(W, H) * 0.034, 7, 24);
+  const apron = clamp(H * 0.085, 18, 46);
+  const open = { x: f, y: f, w: W - f * 2, h: H - f - apron };
+  const valance = clamp(open.h * 0.095, 14, 50);
+  return { f, apron, open, valance };
+}
+
+function drawFrame(ctx, W, H, m) {
+  const { open, apron, f } = m;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.rect(open.x, open.y, open.w, open.h);
+  ctx.clip('evenodd');
+  const wood = ctx.createLinearGradient(0, 0, 0, H);
+  wood.addColorStop(0, '#3a2318');
+  wood.addColorStop(1, '#1d110d');
+  ctx.fillStyle = wood;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+  // Gold mouldings round the opening.
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = Math.max(1.5, f * 0.16);
+  ctx.strokeRect(open.x - ctx.lineWidth / 2, open.y - ctx.lineWidth / 2, open.w + ctx.lineWidth, open.h + ctx.lineWidth);
+  ctx.strokeStyle = 'rgba(227,189,98,0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(f * 0.35, f * 0.35, W - f * 0.7, H - apron * 0.0 - f * 0.35 - (apron - f * 0.2));
+  // Stage front (apron) with footlights.
+  const ay = open.y + open.h;
+  const front = ctx.createLinearGradient(0, ay, 0, H);
+  front.addColorStop(0, '#5a3a22');
+  front.addColorStop(0.18, '#3b2416');
+  front.addColorStop(1, '#170d0a');
+  ctx.fillStyle = front;
+  ctx.fillRect(0, ay, W, H - ay);
+  ctx.fillStyle = GOLD;
+  ctx.fillRect(0, ay, W, Math.max(1.5, apron * 0.06));
+}
+
+function drawFootlights(ctx, W, H, m, glow) {
+  const { open, apron } = m;
+  const ay = open.y + open.h;
+  const count = Math.max(5, Math.round(open.w / 64));
+  const r = clamp(apron * 0.2, 3.5, 8);
+  for (let i = 0; i < count; i += 1) {
+    const x = open.x + ((i + 0.5) / count) * open.w;
+    const y = ay + apron * 0.3;
+    ctx.fillStyle = '#20120c';
+    ctx.beginPath();
+    ctx.arc(x, y + r * 0.25, r * 1.25, 0, Math.PI);
+    ctx.fill();
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.2);
+    g.addColorStop(0, `rgba(255,236,190,${0.95 * glow})`);
+    g.addColorStop(0.3, `rgba(255,196,110,${0.5 * glow})`);
+    g.addColorStop(1, 'rgba(255,170,80,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 3.2, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.55, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawAudience(ctx, W, H, m, time, applause, reduced) {
+  const r = clamp(m.apron * 0.36, 7, 17);
+  const count = Math.ceil(W / (r * 2.5)) + 1;
+  ctx.fillStyle = '#0b0609';
+  for (let i = 0; i < count; i += 1) {
+    const jitter = hash(i, 7);
+    const x = i * r * 2.5 + (jitter - 0.5) * r * 0.8;
+    const bob = reduced ? 0 : applause * Math.abs(Math.sin(time / 110 + jitter * 9)) * r * 0.5;
+    const y = H + r * (0.25 + jitter * 0.35) - bob;
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.5, r * (0.8 + jitter * 0.25), 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x, y + r * 1.1, r * 1.5, r, 0, 0, TAU);
+    ctx.fill();
+  }
+}
+
+/* ------------------------------------------------------------- stage view */
+
+const isWall = (level, x, y) => tileAt(level, x, y) === '#';
+
+function wallIsVisible(level, x, y) {
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if ((dx || dy) && !isWall(level, x + dx, y + dy)) return true;
+    }
+  }
+  return false;
+}
+
+function drawBoards(ctx, px, py, T, gx, gy, tint) {
+  const rows = 3;
+  const ph = T / rows;
+  for (let k = 0; k < rows; k += 1) {
+    const plank = gy * rows + k;
+    const n = hash(Math.floor((gx + (plank % 2) * 0.5) / 2), plank);
+    const lightness = 40 + n * 9 + tint;
+    ctx.fillStyle = `hsl(${27 + n * 6}, ${44 + n * 8}%, ${lightness}%)`;
+    ctx.fillRect(px, py + k * ph, T, ph + 0.5);
+    ctx.fillStyle = 'rgba(40,18,6,0.42)';
+    ctx.fillRect(px, py + (k + 1) * ph - 1, T, 1);
+    ctx.fillStyle = 'rgba(255,230,190,0.10)';
+    ctx.fillRect(px, py + k * ph, T, 1);
+    if (hash(gx, plank) > 0.62) {
+      const jx = px + Math.floor(hash(plank, gx) * (T - 4)) + 2;
+      ctx.fillStyle = 'rgba(40,18,6,0.5)';
+      ctx.fillRect(jx, py + k * ph, 1, ph);
+    }
+  }
+}
+
+/**
+ * The play-screen stage. Call `resize()` when the canvas box changes, `setLevel()` when the
+ * scene changes, and `draw(view)` every frame.
+ */
+export class StageRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.level = null;
+    this.W = 0;
+    this.H = 0;
+    this.dpr = 1;
+    this.floorLayer = null;
+    this.frameLayer = null;
+    this.confetti = [];
+    this.light = null;
+  }
+
+  setLevel(level) {
+    this.level = level;
+    this.light = null;
+    this.rebuild();
+  }
+
+  /** Re-reads the canvas box. Returns true when the size changed. */
+  resize() {
+    const W = Math.max(50, Math.round(this.canvas.clientWidth));
+    const H = Math.max(50, Math.round(this.canvas.clientHeight));
+    const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
+    if (W === this.W && H === this.H && dpr === this.dpr) return false;
+    this.W = W;
+    this.H = H;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(W * dpr);
+    this.canvas.height = Math.round(H * dpr);
+    this.rebuild();
+    return true;
+  }
+
+  rebuild() {
+    if (!this.W) return;
+    const { W, H, dpr } = this;
+    const m = frameMetrics(W, H);
+    this.m = m;
+    const makeLayer = () => {
+      const layer = document.createElement('canvas');
+      layer.width = this.canvas.width;
+      layer.height = this.canvas.height;
+      const ctx = layer.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return [layer, ctx];
+    };
+    const [frame, fctx] = makeLayer();
+    drawFrame(fctx, W, H, m);
+    this.frameLayer = frame;
+
+    const [floor, ctx] = makeLayer();
+    this.floorLayer = floor;
+    const { open } = m;
+    // Bare boards of the dark stage, upstage wall fading to black.
+    const back = ctx.createLinearGradient(0, open.y, 0, open.y + open.h);
+    back.addColorStop(0, '#120a10');
+    back.addColorStop(1, '#22141a');
+    ctx.fillStyle = back;
+    ctx.fillRect(open.x, open.y, open.w, open.h);
+    const level = this.level;
+    if (!level) return;
+    const side = clamp(open.w * 0.07, 16, 70);
+    const pad = clamp(open.h * 0.03, 5, 16);
+    const availW = open.w - side * 2;
+    const availH = open.h - m.valance * 0.9 - pad * 2;
+    const T = Math.max(12, Math.floor(Math.min(availW / level.width, availH / level.height, 96)));
+    this.T = T;
+    this.gx = Math.round(open.x + (open.w - T * level.width) / 2);
+    this.gy = Math.round(open.y + m.valance * 0.9 + pad + (availH - T * level.height) / 2);
+    this.lift = Math.round(T * 0.2);
+    // Dim plank lines across the whole stage so the set sits on a real floor.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(open.x, open.y, open.w, open.h);
+    ctx.clip();
+    const ph = T / 3;
+    for (let y = this.gy % ph; y < open.y + open.h; y += ph) {
+      ctx.fillStyle = 'rgba(255,220,180,0.035)';
+      ctx.fillRect(open.x, y, open.w, 1);
+    }
+    for (let y = 0; y < level.height; y += 1) {
+      for (let x = 0; x < level.width; x += 1) {
+        const tile = level.tiles[y][x];
+        if (tile === '#') continue;
+        const px = this.gx + x * T;
+        const py = this.gy + y * T;
+        drawBoards(ctx, px, py, T, x, y, 0);
+        if (isWall(level, x, y - 1)) {
+          const g = ctx.createLinearGradient(0, py, 0, py + T * 0.42);
+          g.addColorStop(0, 'rgba(15,5,5,0.5)');
+          g.addColorStop(1, 'rgba(15,5,5,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(px, py, T, T * 0.42);
+        }
+        if (isWall(level, x - 1, y)) {
+          const g = ctx.createLinearGradient(px, 0, px + T * 0.22, 0);
+          g.addColorStop(0, 'rgba(15,5,5,0.32)');
+          g.addColorStop(1, 'rgba(15,5,5,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(px, py, T * 0.22, T);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  tileRect(x, y) {
+    return { x: this.gx + x * this.T, y: this.gy + y * this.T };
+  }
+
+  /** Starts a burst of confetti for the curtain call. */
+  burst(now) {
+    const { open } = this.m;
+    const colours = [GOLD, '#f4ecd8', ...ROLE_STYLES.map((r) => r.colour), '#d2434c'];
+    this.confetti = Array.from({ length: 90 }, (_, i) => ({
+      x: open.x + hash(i, 1) * open.w,
+      vx: (hash(i, 2) - 0.5) * 60,
+      vy: 70 + hash(i, 3) * 120,
+      delay: hash(i, 4) * 900,
+      spin: 2 + hash(i, 5) * 6,
+      size: 3 + hash(i, 6) * 4,
+      colour: colours[i % colours.length],
+      t0: now,
+    }));
+  }
+
+  clearConfetti() {
+    this.confetti = [];
+  }
+
+  drawWall(ctx, x, y) {
+    const { T, lift, level } = this;
+    const { x: px, y: py } = this.tileRect(x, y);
+    const n = hash(x, y);
+    const front = !isWall(level, x, y + 1);
+    const topH = front ? T - lift : T;
+    const top = ctx.createLinearGradient(0, py, 0, py + topH);
+    top.addColorStop(0, `hsl(226, 24%, ${25 + n * 3}%)`);
+    top.addColorStop(1, `hsl(228, 26%, ${20 + n * 3}%)`);
+    ctx.fillStyle = top;
+    ctx.fillRect(px, py, T, topH);
+    // Flats are framed canvas: a faint inner frame, pale edges where they face the floor.
+    ctx.strokeStyle = 'rgba(190,205,240,0.08)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px + T * 0.16 + 0.5, py + T * 0.16 + 0.5, T * 0.68 - 1, topH - T * 0.32 - 1);
+    ctx.fillStyle = 'rgba(205,218,255,0.2)';
+    if (!isWall(level, x, y - 1)) ctx.fillRect(px, py, T, 1.5);
+    if (!isWall(level, x - 1, y)) ctx.fillRect(px, py, 1.5, topH);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    if (!isWall(level, x + 1, y)) ctx.fillRect(px + T - 1.5, py, 1.5, topH);
+    if (front) {
+      const face = ctx.createLinearGradient(0, py + topH, 0, py + T);
+      face.addColorStop(0, '#161b2b');
+      face.addColorStop(1, '#0e1220');
+      ctx.fillStyle = face;
+      ctx.fillRect(px, py + topH, T, lift);
+      ctx.fillStyle = '#8a6238';
+      ctx.fillRect(px, py + topH - 1, T, Math.max(2, T * 0.05));
+    }
+  }
+
+  drawThreshold(ctx, x, y, colour) {
+    const { T } = this;
+    const { x: px, y: py } = this.tileRect(x, y);
+    const style = DOOR_STYLES[colour];
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = style.colour;
+    ctx.lineWidth = Math.max(2, T * 0.07);
+    ctx.setLineDash([T * 0.16, T * 0.1]);
+    ctx.strokeRect(px + T * 0.1, py + T * 0.1, T * 0.8, T * 0.8);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = style.light;
+    drawSymbol(ctx, style.symbol, px + T / 2, py + T / 2, T * 0.13);
+    ctx.restore();
+  }
+
+  drawDoor(ctx, x, y, colour, openness) {
+    const { T, lift, level } = this;
+    const { x: px, y: py } = this.tileRect(x, y);
+    const style = DOOR_STYLES[colour];
+    if (openness >= 0.995) return;
+    const sideWalls = isWall(level, x - 1, y) || isWall(level, x + 1, y);
+    const endWalls = isWall(level, x, y - 1) || isWall(level, x, y + 1);
+    const horizontal = sideWalls || !endWalls;
+    const dir = horizontal ? (isWall(level, x + 1, y) ? 1 : -1) : isWall(level, x, y - 1) ? -1 : 1;
+    const topH = T - lift;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(px, py, T, T);
+    ctx.clip();
+    const slide = openness * (T + 1);
+    ctx.translate(horizontal ? dir * slide : 0, horizontal ? 0 : dir * slide);
+    ctx.fillStyle = style.dark;
+    ctx.fillRect(px, py + topH, T, lift);
+    const face = ctx.createLinearGradient(0, py, 0, py + topH);
+    face.addColorStop(0, style.light);
+    face.addColorStop(0.22, style.colour);
+    face.addColorStop(1, style.colour);
+    ctx.fillStyle = face;
+    ctx.fillRect(px, py, T, topH);
+    ctx.strokeStyle = style.dark;
+    ctx.lineWidth = Math.max(1.5, T * 0.05);
+    ctx.strokeRect(px + ctx.lineWidth / 2, py + ctx.lineWidth / 2, T - ctx.lineWidth, topH - ctx.lineWidth);
+    ctx.lineWidth = Math.max(1, T * 0.03);
+    ctx.strokeRect(px + T * 0.14, py + T * 0.12, T * 0.72, topH - T * 0.24);
+    ctx.fillStyle = '#fffaf0';
+    drawSymbol(ctx, style.symbol, px + T / 2, py + topH / 2, T * 0.19);
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.arc(px + T * 0.87, py + topH * 0.5, Math.max(1.5, T * 0.04), 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawPlate(ctx, x, y, colour, pressed) {
+    const { T } = this;
+    const { x: px, y: py } = this.tileRect(x, y);
+    const style = DOOR_STYLES[colour];
+    const inset = T * 0.13;
+    roundRect(ctx, px + inset, py + inset, T - inset * 2, T - inset * 2, T * 0.1);
+    ctx.fillStyle = '#2a2022';
+    ctx.fill();
+    const drop = pressed ? T * 0.035 : 0;
+    const pi = inset + T * 0.055;
+    if (!pressed) {
+      roundRect(ctx, px + pi, py + pi + T * 0.045, T - pi * 2, T - pi * 2, T * 0.07);
+      ctx.fillStyle = style.dark;
+      ctx.fill();
+    }
+    roundRect(ctx, px + pi, py + pi + drop, T - pi * 2, T - pi * 2 - (pressed ? 0 : T * 0.02), T * 0.07);
+    ctx.fillStyle = pressed ? style.dark : style.colour;
+    ctx.fill();
+    if (pressed) {
+      ctx.save();
+      ctx.strokeStyle = style.light;
+      ctx.lineWidth = Math.max(1.5, T * 0.05);
+      ctx.shadowColor = style.light;
+      ctx.shadowBlur = T * 0.25;
+      roundRect(ctx, px + inset, py + inset, T - inset * 2, T - inset * 2, T * 0.1);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = pressed ? style.light : '#fffaf0';
+    drawSymbol(ctx, style.symbol, px + T / 2, py + T / 2 + drop - (pressed ? 0 : T * 0.01), T * 0.15);
+  }
+
+  drawMark(ctx, x, y, lit, time, reduced) {
+    const { T } = this;
+    const { x: px, y: py } = this.tileRect(x, y);
+    const cx = px + T / 2;
+    const cy = py + T / 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (lit) {
+      const pulse = reduced ? 0.8 : 0.7 + Math.sin(time / 300) * 0.15;
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, T * 0.62);
+      glow.addColorStop(0, `rgba(255,226,130,${0.55 * pulse})`);
+      glow.addColorStop(1, 'rgba(255,226,130,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(-T / 2, -T / 2, T, T);
+    }
+    ctx.rotate(Math.PI / 4 + (hash(x, y) - 0.5) * 0.12);
+    const len = T * 0.66;
+    const wd = Math.max(3, T * 0.13);
+    ctx.fillStyle = 'rgba(30,12,6,0.35)';
+    ctx.fillRect(-len / 2 + 1, -wd / 2 + 1.5, len, wd);
+    ctx.fillRect(-wd / 2 + 1, -len / 2 + 1.5, wd, len);
+    ctx.fillStyle = lit ? '#ffe27a' : '#efe8d6';
+    if (lit) {
+      ctx.shadowColor = '#ffd24a';
+      ctx.shadowBlur = T * 0.3;
+    }
+    ctx.fillRect(-len / 2, -wd / 2, len, wd);
+    ctx.fillRect(-wd / 2, -len / 2, wd, len);
+    ctx.restore();
+  }
+
+  drawWingMarker(ctx, x, y, role) {
+    const { T } = this;
+    const { x: px, y: py } = this.tileRect(x, y);
+    const style = roleStyle(role);
+    ctx.save();
+    ctx.globalAlpha = 0.7;
+    ctx.strokeStyle = style.colour;
+    ctx.lineWidth = Math.max(1.5, T * 0.05);
+    ctx.setLineDash([T * 0.1, T * 0.08]);
+    ctx.beginPath();
+    ctx.arc(px + T / 2, py + T / 2, T * 0.3, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = style.colour;
+    ctx.font = `800 ${Math.max(9, T * 0.3)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(style.letter, px + T / 2, py + T / 2 + T * 0.02);
+    ctx.restore();
+  }
+
+  drawCrate(ctx, cx, cy) {
+    const { T } = this;
+    const px = this.gx + cx * T;
+    const py = this.gy + cy * T;
+    const inset = T * 0.1;
+    const up = T * 0.2;
+    const w = T - inset * 2;
+    const x = px + inset;
+    const yTop = py + inset - up + T * 0.06;
+    const h = T - inset * 2 - T * 0.06;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(px + T / 2, py + T * 0.92, T * 0.44, T * 0.1, 0, 0, TAU);
+    ctx.fill();
+    roundRect(ctx, x, yTop + up, w, h, T * 0.06);
+    ctx.fillStyle = '#4d2f16';
+    ctx.fill();
+    roundRect(ctx, x, yTop, w, h, T * 0.06);
+    const g = ctx.createLinearGradient(0, yTop, 0, yTop + h);
+    g.addColorStop(0, '#b67a3c');
+    g.addColorStop(1, '#8b5626');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = '#3a210e';
+    ctx.lineWidth = Math.max(1, T * 0.035);
+    ctx.stroke();
+    ctx.fillStyle = '#5b3517';
+    ctx.fillRect(x + w * 0.2, yTop, w * 0.12, h + up);
+    ctx.fillRect(x + w * 0.68, yTop, w * 0.12, h + up);
+    ctx.fillStyle = GOLD;
+    const stud = Math.max(1.5, T * 0.04);
+    for (const [sx, sy] of [[0.09, 0.12], [0.91, 0.12], [0.09, 0.88], [0.91, 0.88]]) {
+      ctx.beginPath();
+      ctx.arc(x + w * sx, yTop + h * sy, stud, 0, TAU);
+      ctx.fill();
+    }
+    roundRect(ctx, x + w * 0.4, yTop + h * 0.4, w * 0.2, h * 0.2, 2);
+    ctx.fill();
+  }
+
+  /**
+   * @param {object} view
+   * @param {object} view.sample output of StageAnimator.sample()
+   * @param {object} view.state the state being shown (for plates and marks)
+   * @param {number} view.liveRole 0-based live role; -1 when every role is solid (opening night)
+   * @param {'play'|'opening'} view.mode
+   * @param {number} view.curtain 0 closed .. 1 open
+   * @param {number} view.time ms
+   * @param {boolean} view.reduced reduced motion
+   * @param {number} [view.applause] 0..1
+   */
+  draw(view) {
+    const { ctx, W, H, dpr, level, m } = this;
+    if (!W || !level || !m) return;
+    const { sample, state, liveRole, mode, time, reduced } = view;
+    const { T } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(this.floorLayer, 0, 0, W, H);
+    const { open } = m;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(open.x, open.y, open.w, open.h);
+    ctx.clip();
+
+    const occupied = new Set();
+    state.actors.forEach((a) => occupied.add(`${a.x},${a.y}`));
+    const pressed = new Set(occupied);
+    state.crates.forEach((c) => pressed.add(`${c.x},${c.y}`));
+
+    // Flat floor decorations.
+    for (const [x, y, colour] of level.doors) this.drawThreshold(ctx, x, y, colour);
+    for (const [x, y, colour] of level.plates) this.drawPlate(ctx, x, y, colour, pressed.has(`${x},${y}`));
+    for (const [x, y] of level.marks) this.drawMark(ctx, x, y, occupied.has(`${x},${y}`), time, reduced);
+    if (mode === 'play') {
+      for (let role = liveRole + 1; role < level.roles; role += 1) {
+        const [x, y] = level.entrances[role];
+        this.drawWingMarker(ctx, x, y, role);
+      }
+    }
+
+    // Upright things, back to front.
+    const rowOf = (y) => Math.ceil(y - 0.02);
+    const things = [];
+    sample.crates.forEach((c) => things.push({ kind: 'crate', row: rowOf(c.y), y: c.y, c }));
+    sample.actors.forEach((a, role) => things.push({ kind: 'actor', row: rowOf(a.y), y: a.y + 0.01, a, role }));
+    things.sort((p, q) => p.y - q.y);
+    let liveSpot = null;
+    for (let y = 0; y < level.height; y += 1) {
+      for (let x = 0; x < level.width; x += 1) {
+        const tile = level.tiles[y][x];
+        if (tile === '#') {
+          if (wallIsVisible(level, x, y)) this.drawWall(ctx, x, y);
+        } else if (isDoor(tile)) {
+          this.drawDoor(ctx, x, y, tile.toLowerCase(), sample.doors.get(`${x},${y}`) ?? 0);
+        }
+      }
+      for (const thing of things) {
+        if (thing.row !== y) continue;
+        if (thing.kind === 'crate') {
+          this.drawCrate(ctx, thing.c.x, thing.c.y);
+          continue;
+        }
+        const { a, role } = thing;
+        const cx = this.gx + (a.x + 0.5) * T;
+        const foot = this.gy + (a.y + 0.9) * T;
+        const A = T * 1.2;
+        const live = role === liveRole;
+        const ghost = mode === 'play' && !live;
+        const stepT = a.moving >= 0 && !reduced ? a.moving : -1;
+        const hop = stepT >= 0 ? Math.sin(stepT * Math.PI) * T * 0.1 : 0;
+        const squash = stepT >= 0 ? Math.sin(stepT * Math.PI * 2) * 0.05 : 0;
+        ctx.fillStyle = `rgba(0,0,0,${ghost ? 0.2 : 0.38})`;
+        ctx.beginPath();
+        ctx.ellipse(cx, foot + T * 0.02, T * 0.32, T * 0.1, 0, 0, TAU);
+        ctx.fill();
+        if (ghost) {
+          ctx.save();
+          ctx.strokeStyle = roleStyle(role).light;
+          ctx.globalAlpha = 0.6;
+          ctx.lineWidth = Math.max(1, T * 0.035);
+          ctx.setLineDash([T * 0.09, T * 0.08]);
+          ctx.lineDashOffset = reduced ? 0 : -time / 45;
+          ctx.beginPath();
+          ctx.ellipse(cx, foot + T * 0.01, T * 0.4, T * 0.15, 0, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+        } else if (live) {
+          ctx.save();
+          ctx.strokeStyle = '#fff3c4';
+          ctx.globalAlpha = reduced ? 0.8 : 0.65 + Math.sin(time / 260) * 0.2;
+          ctx.lineWidth = Math.max(1.5, T * 0.045);
+          ctx.beginPath();
+          ctx.ellipse(cx, foot + T * 0.01, T * 0.4, T * 0.15, 0, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+          liveSpot = { x: cx, y: foot - T * 0.35 };
+        }
+        drawActor(ctx, cx, foot, A, role, { ghost, facing: a.facing, time, wobble: reduced ? 0 : a.wobble, hop, squash, reduced });
+      }
+    }
+
+    this.drawLights(ctx, view, liveSpot);
+
+    // Flub pops sit above the lighting so they always read.
+    sample.actors.forEach((a, role) => {
+      if (a.bang < 0) return;
+      const cx = this.gx + (a.x + 0.5) * T;
+      const top = this.gy + (a.y + 0.9) * T - T * 1.12;
+      const grow = reduced ? 1 : easeOutBack(clamp(a.bang / 0.22));
+      const fade = clamp((1 - a.bang) / 0.25);
+      const r = Math.max(8, T * 0.24) * grow;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(cx + T * 0.3, top + (reduced ? 0 : -a.bang * T * 0.15));
+      ctx.fillStyle = '#fffaf0';
+      ctx.strokeStyle = '#c62f47';
+      ctx.lineWidth = Math.max(1.5, T * 0.05);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.5, r * 0.75);
+      ctx.lineTo(-r * 1.0, r * 1.35);
+      ctx.lineTo(-r * 0.05, r * 0.98);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#c62f47';
+      ctx.font = `900 ${r * 1.5}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', 0, r * 0.08);
+      ctx.restore();
+      void role;
+    });
+
+    drawCurtains(ctx, open, view.curtain, time, reduced);
+    drawValance(ctx, open, m.valance);
+    this.drawConfetti(ctx, time, reduced);
+    ctx.restore();
+
+    ctx.drawImage(this.frameLayer, 0, 0, W, H);
+    drawFootlights(ctx, W, H, m, mode === 'opening' ? 1 : 0.8);
+    drawAudience(ctx, W, H, m, time, view.applause ?? 0, reduced);
+  }
+
+  drawLights(ctx, view, liveSpot) {
+    const { open } = this.m;
+    const { T } = this;
+    const { mode, time, reduced } = view;
+    // Footlight wash on the downstage boards.
+    const wash = ctx.createLinearGradient(0, open.y + open.h, 0, open.y + open.h * 0.6);
+    wash.addColorStop(0, 'rgba(255,190,110,0.16)');
+    wash.addColorStop(1, 'rgba(255,190,110,0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = wash;
+    ctx.fillRect(open.x, open.y, open.w, open.h);
+    ctx.restore();
+    if (mode === 'opening' || !liveSpot) {
+      const cx = open.x + open.w / 2;
+      const cy = open.y + open.h * 0.55;
+      const vignette = ctx.createRadialGradient(cx, cy, open.h * 0.35, cx, cy, Math.max(open.w, open.h) * 0.75);
+      vignette.addColorStop(0, 'rgba(10,5,14,0)');
+      vignette.addColorStop(1, 'rgba(10,5,14,0.4)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(open.x, open.y, open.w, open.h);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(255,214,150,0.07)';
+      ctx.fillRect(open.x, open.y, open.w, open.h);
+      ctx.restore();
+      return;
+    }
+    // The follow spot eases after the live role.
+    if (!this.light || reduced) this.light = { ...liveSpot };
+    else {
+      this.light.x = lerp(this.light.x, liveSpot.x, 0.22);
+      this.light.y = lerp(this.light.y, liveSpot.y, 0.22);
+    }
+    const { x, y } = this.light;
+    const flicker = reduced ? 1 : 1 + Math.sin(time / 170) * 0.012;
+    const inner = T * 1.25 * flicker;
+    const outer = Math.max(T * 5.2, 190);
+    const dim = ctx.createRadialGradient(x, y, inner, x, y, outer);
+    dim.addColorStop(0, 'rgba(10,5,16,0)');
+    dim.addColorStop(0.5, 'rgba(10,5,16,0.24)');
+    dim.addColorStop(1, 'rgba(10,5,16,0.42)');
+    ctx.fillStyle = dim;
+    ctx.fillRect(open.x, open.y, open.w, open.h);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const warm = ctx.createRadialGradient(x, y, 0, x, y, T * 2.1);
+    warm.addColorStop(0, 'rgba(255,214,140,0.24)');
+    warm.addColorStop(0.6, 'rgba(255,200,120,0.08)');
+    warm.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = warm;
+    ctx.fillRect(x - T * 2.2, y - T * 2.2, T * 4.4, T * 4.4);
+    const sx = open.x + open.w / 2;
+    const beam = ctx.createLinearGradient(sx, open.y, x, y);
+    beam.addColorStop(0, 'rgba(255,225,170,0.07)');
+    beam.addColorStop(1, 'rgba(255,225,170,0.012)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(sx - T * 0.18, open.y);
+    ctx.lineTo(sx + T * 0.18, open.y);
+    ctx.lineTo(x + T * 0.95, y + T * 0.3);
+    ctx.lineTo(x - T * 0.95, y + T * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawConfetti(ctx, time, reduced) {
+    if (!this.confetti.length || reduced) return;
+    const { open } = this.m;
+    let alive = false;
+    for (const p of this.confetti) {
+      const t = (time - p.t0 - p.delay) / 1000;
+      if (t < 0) {
+        alive = true;
+        continue;
+      }
+      const y = open.y + p.vy * t + 30 * t * t;
+      if (y > open.y + open.h + 10) continue;
+      alive = true;
+      const x = p.x + p.vx * t + Math.sin(t * 3 + p.spin) * 10;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * p.spin);
+      ctx.fillStyle = p.colour;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+    }
+    if (!alive) this.confetti = [];
+  }
+}
+
+/* ------------------------------------------------------------ title scene */
+
+/** The title screen backdrop: closed curtains, sweeping lights and the cast taking a bow. */
+export class TitleRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.W = 0;
+    this.H = 0;
+    this.dpr = 1;
+  }
+
+  resize() {
+    const W = Math.max(50, Math.round(this.canvas.clientWidth));
+    const H = Math.max(50, Math.round(this.canvas.clientHeight));
+    const dpr = Math.min(2.5, globalThis.devicePixelRatio || 1);
+    if (W === this.W && H === this.H && dpr === this.dpr) return;
+    this.W = W;
+    this.H = H;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(W * dpr);
+    this.canvas.height = Math.round(H * dpr);
+  }
+
+  draw(time, reduced) {
+    this.resize();
+    const { ctx, W, H, dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const m = frameMetrics(W, H);
+    m.apron = clamp(H * 0.1, 30, 70);
+    m.open.h = H - m.f - m.apron;
+    m.valance = clamp(H * 0.085, 22, 64);
+    const { open } = m;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(open.x, open.y, open.w, open.h);
+    ctx.clip();
+    drawCurtains(ctx, open, 0, time, reduced);
+    // Two follow spots drifting over the curtain.
+    ctx.globalCompositeOperation = 'lighter';
+    const spots = [
+      [0.5 + Math.sin(reduced ? 0.4 : time / 4200) * 0.16, 0.36, 0.5],
+      [0.5 + Math.sin(reduced ? 2.2 : time / 5300 + 2) * 0.2, 0.44, 0.38],
+    ];
+    for (const [fx, fy, size] of spots) {
+      const cx = open.x + open.w * fx;
+      const cy = open.y + open.h * fy;
+      const r = Math.min(open.w, open.h) * size;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, 'rgba(255,220,160,0.16)');
+      g.addColorStop(0.7, 'rgba(255,200,130,0.07)');
+      g.addColorStop(1, 'rgba(255,200,130,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(open.x, open.y, open.w, open.h);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    const dark = ctx.createRadialGradient(W / 2, open.y + open.h * 0.42, Math.min(W, H) * 0.2, W / 2, open.y + open.h * 0.42, Math.max(W, H) * 0.75);
+    dark.addColorStop(0, 'rgba(12,2,8,0.25)');
+    dark.addColorStop(1, 'rgba(12,2,8,0.78)');
+    ctx.fillStyle = dark;
+    ctx.fillRect(open.x, open.y, open.w, open.h);
+    drawValance(ctx, open, m.valance);
+    // The whole cast, which is to say: you.
+    const T = clamp(Math.min(W * 0.13, H * 0.13), 40, 92);
+    const gap = T * 1.05;
+    const foot = open.y + open.h - T * 0.1;
+    ROLE_STYLES.forEach((_, role) => {
+      const cx = W / 2 + (role - 1.5) * gap;
+      const hop = reduced ? 0 : Math.max(0, Math.sin(time / 420 - role * 0.9)) * T * 0.09;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(cx, foot + T * 0.02, T * 0.28, T * 0.07, 0, 0, TAU);
+      ctx.fill();
+      drawActor(ctx, cx, foot, T, role, { ghost: role > 0, time, hop, reduced, facing: 'D' });
+    });
+    ctx.restore();
+    drawFrame(ctx, W, H, m);
+    drawFootlights(ctx, W, H, m, 0.9);
+    drawAudience(ctx, W, H, m, time, 0, reduced);
+  }
+}
+
+/* -------------------------------------------------------------- thumbnail */
+
+/** Draws a tiny map of a scene for the scene-select cards. */
+export function drawThumbnail(canvas, level, cssW = 88, cssH = 64) {
+  const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  const cell = Math.floor(Math.min(cssW / level.width, cssH / level.height));
+  const ox = Math.round((cssW - cell * level.width) / 2);
+  const oy = Math.round((cssH - cell * level.height) / 2);
+  for (let y = 0; y < level.height; y += 1) {
+    for (let x = 0; x < level.width; x += 1) {
+      const tile = level.tiles[y][x];
+      const px = ox + x * cell;
+      const py = oy + y * cell;
+      if (tile === '#') {
+        if (wallIsVisible(level, x, y)) {
+          ctx.fillStyle = '#3a4666';
+          ctx.fillRect(px, py, cell, cell);
+        }
+        continue;
+      }
+      ctx.fillStyle = (x + y) % 2 ? '#a9733d' : '#b27b43';
+      ctx.fillRect(px, py, cell, cell);
+      if (tile === 'x') {
+        ctx.strokeStyle = '#fff3c4';
+        ctx.lineWidth = Math.max(1, cell * 0.2);
+        ctx.beginPath();
+        ctx.moveTo(px + cell * 0.2, py + cell * 0.2);
+        ctx.lineTo(px + cell * 0.8, py + cell * 0.8);
+        ctx.moveTo(px + cell * 0.8, py + cell * 0.2);
+        ctx.lineTo(px + cell * 0.2, py + cell * 0.8);
+        ctx.stroke();
+      } else if (isPlate(tile)) {
+        ctx.fillStyle = DOOR_STYLES[tile].colour;
+        ctx.fillRect(px + cell * 0.2, py + cell * 0.2, cell * 0.6, cell * 0.6);
+      } else if (isDoor(tile)) {
+        ctx.fillStyle = DOOR_STYLES[tile.toLowerCase()].colour;
+        ctx.fillRect(px, py, cell, cell);
+        ctx.fillStyle = '#fffaf0';
+        drawSymbol(ctx, DOOR_STYLES[tile.toLowerCase()].symbol, px + cell / 2, py + cell / 2, cell * 0.22);
+      }
+    }
+  }
+  ctx.fillStyle = '#6b4220';
+  for (const [x, y] of level.crates) {
+    ctx.fillRect(ox + x * cell + cell * 0.15, oy + y * cell + cell * 0.15, cell * 0.7, cell * 0.7);
+  }
+  level.entrances.forEach(([x, y], role) => {
+    ctx.fillStyle = roleStyle(role).colour;
+    ctx.strokeStyle = '#2b1820';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(ox + (x + 0.5) * cell, oy + (y + 0.5) * cell, cell * 0.36, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  });
+}

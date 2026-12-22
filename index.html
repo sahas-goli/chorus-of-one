@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e080c">
+  <meta name="description" content="Chorus of One: a puzzle game where you are the only actor and share the stage with your earlier takes.">
+  <title>Chorus of One</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23a81f2b'/%3E%3Ccircle cx='16' cy='19' r='9' fill='%23f5c451' stroke='%232b1820' stroke-width='2'/%3E%3Crect x='11' y='3' width='10' height='8' fill='%232b2236'/%3E%3Crect x='8' y='10' width='16' height='3' rx='1.500' fill='%232b2236'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <button id="btn-mute" class="icon-btn mute-btn" type="button" aria-pressed="false" aria-label="Mute sound" title="Mute (M)"></button>
+
+    <section id="screen-loading" class="screen screen-loading" aria-live="polite">
+      <p>Setting the stage…</p>
+    </section>
+
+    <section id="screen-title" class="screen screen-title" hidden aria-labelledby="game-title">
+      <canvas id="title-canvas" class="title-canvas" aria-hidden="true"></canvas>
+      <div class="title-content">
+        <p class="eyebrow">A one-actor puzzle in three acts</p>
+        <h1 id="game-title" class="game-title"><span class="t-chorus">Chorus</span> <span class="t-of">of</span> <span class="t-one">One</span></h1>
+        <p class="premise">Tonight's play has four roles and one actor: you. Rehearse each part in its own take, and share the stage with your earlier selves.</p>
+        <nav class="title-menu" aria-label="Main menu">
+          <button id="btn-play" class="btn btn-primary btn-big" type="button">Play</button>
+          <button id="btn-scenes" class="btn" type="button">Scenes</button>
+          <button id="btn-settings" class="btn" type="button">Settings</button>
+          <button id="btn-credits" class="btn" type="button">Credits</button>
+        </nav>
+      </div>
+    </section>
+
+    <section id="screen-select" class="screen screen-select" hidden aria-labelledby="select-heading">
+      <header class="page-head">
+        <button class="icon-btn" type="button" data-nav="title" aria-label="Back to title"></button>
+        <div>
+          <h2 id="select-heading">Scenes</h2>
+          <p id="select-progress" class="page-sub"></p>
+        </div>
+      </header>
+      <div id="select-acts" class="acts"></div>
+    </section>
+
+    <section id="screen-play" class="screen screen-play" hidden aria-labelledby="scene-title">
+      <header class="play-top">
+        <button id="btn-menu" class="icon-btn" type="button" aria-label="Menu" title="Menu (Esc)"></button>
+        <div class="scene-heading">
+          <p id="scene-no" class="scene-no"></p>
+          <h2 id="scene-title" class="scene-title"></h2>
+          <p id="scene-direction" class="direction"></p>
+        </div>
+      </header>
+
+      <div id="stage-wrap" class="stage-wrap">
+        <canvas id="stage" class="stage" role="img" aria-label="The stage"></canvas>
+        <div id="stage-overlay" class="stage-overlay"></div>
+        <p id="toast" class="toast" hidden></p>
+      </div>
+
+      <div id="hints" class="hints">
+        <p id="hint-line" class="hint-line"></p>
+        <p id="control-hint" class="control-hint"></p>
+      </div>
+
+      <div class="track-panel">
+        <div class="track-head">
+          <p id="take-status" class="take-status"></p>
+          <p id="beat-status" class="beat-status"></p>
+        </div>
+        <div id="beat-track" class="beat-track" role="table" aria-label="Beat track: one row per role, one cell per beat"></div>
+      </div>
+
+      <div class="controls" role="group" aria-label="Rehearsal controls">
+        <button id="btn-undo" class="ctl" type="button" data-cmd="undo" aria-label="Undo one beat" title="Undo one beat (Z)"><span class="ctl-icon" data-icon="undo"></span><span class="ctl-label">Undo</span><kbd>Z</kbd></button>
+        <button id="btn-wait" class="ctl" type="button" data-cmd="W" aria-label="Wait one beat" title="Wait one beat (Space)"><span class="ctl-icon" data-icon="wait"></span><span class="ctl-label">Wait</span><kbd>Space</kbd></button>
+        <button id="btn-hold" class="ctl" type="button" data-cmd="hold" aria-label="Hold until the curtain" title="Hold until the curtain (H)"><span class="ctl-icon" data-icon="hold"></span><span class="ctl-label">Hold</span><kbd>H</kbd></button>
+        <button id="btn-retake" class="ctl" type="button" data-cmd="retake" aria-label="Retake this role" title="Retake this role (R)"><span class="ctl-icon" data-icon="retake"></span><span class="ctl-label">Retake</span><kbd>R</kbd></button>
+        <button id="btn-prev" class="ctl" type="button" data-cmd="prev" aria-label="Go back to the previous role" title="Previous role (P)"><span class="ctl-icon" data-icon="prev"></span><span class="ctl-label">Prev role</span><kbd>P</kbd></button>
+      </div>
+    </section>
+
+    <section id="screen-credits" class="screen screen-credits" hidden aria-labelledby="credits-heading">
+      <header class="page-head">
+        <button class="icon-btn" type="button" data-nav="title" aria-label="Back to title"></button>
+        <div>
+          <h2 id="credits-heading">Credits</h2>
+          <p id="credits-sub" class="page-sub">About this production</p>
+        </div>
+      </header>
+      <div class="credits-body">
+        <p id="finale-line" class="finale" hidden>You played every part, and the house is on its feet. Bravo.</p>
+        <h3>Chorus of One</h3>
+        <p>A puzzle game about sharing the stage with yourself, made for the PWR Global Build Challenge, Season 1.</p>
+        <dl class="credit-list">
+          <div><dt>Code</dt><dd>All of the code (rules, interface, scenes, tools and tests) was written by AI coding agents. A person directed the work, tested it and managed the repository.</dd></div>
+          <div><dt>Pictures</dt><dd>No third-party assets. Every picture is drawn by the game's own code on a canvas, or with CSS and inline SVG written for it.</dd></div>
+          <div><dt>Sound</dt><dd>Synthesized in your browser as you play. There are no audio files.</dd></div>
+          <div><dt>Type</dt><dd>Your device's own fonts. Nothing is downloaded.</dd></div>
+          <div><dt>Privacy</dt><dd>The game makes no network requests. Progress is kept in this browser's local storage and nowhere else.</dd></div>
+        </dl>
+        <h3>How to play</h3>
+        <ul class="howto">
+          <li>Each take, you play one role for a fixed number of beats. Earlier roles replay beside you, beat for beat.</li>
+          <li>The scene works when every tape mark has an actor on it as the curtain falls.</li>
+          <li>Plates open doors of the same colour and symbol while someone, or a trunk, stands on them.</li>
+          <li>Block an earlier self and it <em>flubs</em>: it stays put, then carries on with its script from there.</li>
+          <li>Keys: arrows or WASD move, Space waits, Z undoes, R retakes, P goes back a role, H holds to the curtain, M mutes.</li>
+          <li>Touch: swipe on the stage to move, tap it to wait.</li>
+        </ul>
+        <button class="btn btn-primary" type="button" data-nav="title">Back to title</button>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="dlg-settings" class="dialog" aria-labelledby="settings-heading">
+    <form method="dialog">
+      <h2 id="settings-heading">Settings</h2>
+      <label class="switch-row"><span>Sound</span><input id="set-sound" type="checkbox" role="switch"></label>
+      <label class="switch-row"><span>Reduced motion<small>Shorter transitions, no shimmer</small></span><input id="set-motion" type="checkbox" role="switch"></label>
+      <label class="switch-row quiet"><span>Unlock all scenes<small>For judges and the impatient</small></span><input id="set-unlock" type="checkbox" role="switch"></label>
+      <div class="dialog-row">
+        <button id="btn-reset" class="btn btn-danger" type="button">Reset progress</button>
+        <p id="reset-note" class="reset-note" role="status"></p>
+      </div>
+      <button class="btn btn-primary" value="close">Done</button>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-menu" class="dialog" aria-labelledby="menu-heading">
+    <form method="dialog">
+      <h2 id="menu-heading">Interval</h2>
+      <button class="btn btn-primary" value="resume">Resume</button>
+      <button class="btn" value="restart">Restart scene</button>
+      <button class="btn" value="scenes">Scenes</button>
+      <button class="btn" value="settings">Settings</button>
+      <button class="btn" value="title">Quit to title</button>
+    </form>
+  </dialog>
+
+  <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <noscript><p class="noscript">Chorus of One needs JavaScript to run.</p></noscript>
+  <script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

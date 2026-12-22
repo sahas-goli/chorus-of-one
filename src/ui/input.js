@@ -1,0 +1,72 @@
+/**
+ * Keyboard and pointer input. Translates raw events into game commands and reports which
+ * kind of input was used, so the hints can show the matching controls.
+ */
+import { keyToCommand, swipeDirection, MOVES } from './model.js';
+
+const INTERACTIVE = 'button, a, input, select, textarea, summary, [role="button"]';
+
+/**
+ * @param {object} options
+ * @param {(command: string, source: 'keyboard'|'touch'|'mouse') => void} options.onCommand
+ * @param {() => boolean} options.isBlocked true while a dialog is open
+ */
+export function attachKeyboard({ onCommand, isBlocked }) {
+  const handler = (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isBlocked()) return;
+    const command = keyToCommand(event.key);
+    if (!command) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const onControl = target?.closest(INTERACTIVE);
+    // Space and Enter belong to a focused control, as the platform expects.
+    if (onControl && (command === 'W' || command === 'continue')) return;
+    if (target?.closest('input, textarea, select')) return;
+    if (event.repeat && command !== 'undo') {
+      if (MOVES.includes(command)) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    onCommand(command, 'keyboard');
+  };
+  window.addEventListener('keydown', handler);
+  return () => window.removeEventListener('keydown', handler);
+}
+
+/**
+ * Swipe on the stage to move, tap to wait.
+ * @param {HTMLElement} element
+ * @param {(command: string, source: 'touch'|'mouse') => void} onCommand
+ */
+export function attachStagePointer(element, onCommand) {
+  let start = null;
+  const down = (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    start = { id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp };
+    try {
+      element.setPointerCapture(event.pointerId);
+    } catch {
+      /* capture is a nicety */
+    }
+  };
+  const up = (event) => {
+    if (!start || start.id !== event.pointerId) return;
+    const gesture = swipeDirection(event.clientX - start.x, event.clientY - start.y, event.timeStamp - start.t);
+    start = null;
+    if (gesture) {
+      event.preventDefault();
+      onCommand(gesture, event.pointerType === 'mouse' ? 'mouse' : 'touch');
+    }
+  };
+  const cancel = () => {
+    start = null;
+  };
+  element.addEventListener('pointerdown', down);
+  element.addEventListener('pointerup', up);
+  element.addEventListener('pointercancel', cancel);
+  return () => {
+    element.removeEventListener('pointerdown', down);
+    element.removeEventListener('pointerup', up);
+    element.removeEventListener('pointercancel', cancel);
+  };
+}
