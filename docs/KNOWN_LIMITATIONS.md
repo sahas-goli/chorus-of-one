@@ -1,14 +1,22 @@
 # Known limitations
 
 - **Browsers.** Tested in Chromium only (by the automated browser test and by the review agent). Firefox and Safari have not been run.
-- **Sound.** All sound is synthesized with the Web Audio API and has been checked only by code review and by tests against a stub audio context. No one has listened to it yet.
+- **Sound.** All sound is synthesized with the Web Audio API and has been checked only by code review and by tests against a stub audio context. No one has listened to it yet, including the applause in the curtain call.
 - **Screen readers.** Buttons, the beat track and status changes are labelled and announced, but the stage is a canvas. The positions of walls, doors, plates and actors are not available as text, so the game cannot be played with a screen reader alone.
 - **Length.** 20 scenes; a perfect run is about 217 key presses, and a first play-through takes roughly 30 to 45 minutes.
 - **Third act.** Six of its eight scenes have a single solved layout, so some of them come down to timing. The "Watch tapes" preview and the drawn tape paths are there to help.
 - **Recording blind.** A few scenes ask you to record a role walking into a door that only opens in a later take. One early scene teaches this, and undo works across takes, but it can still surprise.
 - **Unit coverage.** `src/ui/main.js` and `src/ui/play.js` need a browser DOM and are covered only by the browser test (`tests/e2e/smoke.mjs`), not by unit tests. `docs/coverage/` says so.
 - **Rendering tests.** The renderer and audio tests prove the code runs on every scene. They do not check how it looks or sounds.
-- **Keys carried across cards.** A movement key pressed while a between-takes card is showing is applied to the new take.
+- **Keys and cards.** Keys typed ahead at the end of a take are dropped until the next card has been up for 350 ms. A movement key pressed after that lifts the card and is played.
 - **Very small or very large screens.** Layout is checked from 360 px wide phones to 2560 px desktops. Below 360 px some text can overflow by a few pixels.
+- **Tape paths.** The drawn path of a tape assumes your current role stands still for the rest of the take, so while you stand in a tape's way its path stops behind you.
+- **Stuck card on small phones.** At 360 by 640, a four-role scene with a nudge showing shrinks the stage to 150 px high, and the stage direction is hidden while the card is up.
+- **Nudges.** The stronger nudge for the first scene gives the whole route. The failed-curtain count also rises if you undo one beat and replay it to a new curtain.
+- **Skipping.** Skipping the last scene does not show the curtain call; that needs the last scene solved.
+- **Previous role.** Going back a role clears that role's take (undo restores it); an earlier take can't be amended in place.
+- **Review scripts.** `tools/qa/` holds the first review's ad-hoc scripts as they were run; some expect the older interface and are not part of `npm test`.
+- **Replay can be skipped by accident.** Any key skips the opening-night replay, so keys typed past the last beat of the final take can skip it; "Replay" on the result card shows it again.
+- **Short laptop windows.** At about 1366 by 650, a four-role scene with the stuck card and a nudge showing pushes the last row of the beat track out of view (the panel scrolls).
 - **No editor, no online features, no music track, English only.**
 - **Open review findings.** `docs/QA_REPORT.md` keeps the status of every finding from the independent review.

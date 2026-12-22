@@ -1,0 +1,32 @@
+# Agent log: who did what
+
+All production code in this repository was written by AI coding agents (Claude Code, Anthropic). No production code was written by hand. The entrant owns the entry and manages the repository, so commits carry the repository owner's name; this file maps each commit to the agent role that produced its content.
+
+Roles:
+- **Director**: the main Claude Code session. It wrote the requirements and plan, briefed the other agents, integrated their work and wrote the documents.
+- **Development agents**: Claude Code subagents briefed by the director, one each for the core rules, the interface and the scenes. Each worked only in its own files.
+- **Review agents**: fresh Claude Code agents with no memory of the development work. Each was given only the finished repository, was told not to change game files, and tested the running game in a browser.
+
+Times are UTC on 2026-12-22. The rows for commits before 08:54 were reconstructed from the commit history and the plan; the briefs are summaries, except where marked "verbatim".
+
+| Commit (subject) | Time | Role | Brief, in short |
+|---|---|---|---|
+| requirements and plan | 07:01 | Director | Concept, `docs/PRD.md`, `docs/PLAN.md` |
+| core rules, session, solver and unit tests | 07:13 | Development: core | Implement PRD sections 4 and 9 as pure functions with unit tests and a solver |
+| stage renderer, screens, input, sound, saving and browser smoke test | 07:41 | Development: interface | Build the playable game on the core API; code-drawn art, synthesized sound, Playwright smoke test |
+| 18 scenes with checked solutions; taped roles added to the rules | 07:47 | Development: scenes, core | Design scenes with the search tool; every scene ships a solution the tests replay |
+| second scene pass | 07:52 | Development: scenes | Rebuild Act III around taped roles |
+| taped roles in the interface, all-scenes smoke test | 07:54 | Development: interface | Show tapes; browser test solves every scene |
+| README and licence | 07:55 | Director | Documents |
+| independent QA report (31 findings, all open) | 08:17 | Review 1 | Review the finished repository and the running game; change nothing; write `docs/QA_REPORT.md` |
+| third scene pass after review | 08:28 | Development: scenes | Answer review findings F03, F04, F13, F24 |
+| review fixes | 08:44 | Development: interface, core | Answer the other review findings; add a developer response to each row of the report |
+| later commits | | see below | |
+
+## Later reviews and fixes
+- **Second review** (commit "second independent review"): a fresh review agent re-tested the first round of fixes and reported 13 new findings (N01 to N13), `docs/QA_REPORT.md` section 8. A development agent fixed them (commit "second-review fixes").
+- **Third review**: at the same time, another fresh review agent played the earlier build as a contest judge would, with real key presses and no test hooks. Its brief began (verbatim): "You are a strict, sceptical contest judge. Do not change any file ... Play it as a first-time judge would, with real key presses through Playwright ... Do NOT use any test hook". Findings T01 to T13 are in `docs/QA_REPORT.md` section 9.
+- A development agent then implemented the third review's findings (commit "nudges and scene skip, docked stuck card, curtain call, ...") and merged them with the second-review fixes. Its brief listed the findings in priority order and required a test for each logic change.
+
+## What the entrant did
+Owns the entry, publishes the repository and the hosted build, and submits the entry form. The entrant wrote no production code.

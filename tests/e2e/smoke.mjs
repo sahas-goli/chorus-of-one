@@ -373,7 +373,7 @@ async function main() {
     await page.waitForSelector('.card-take', { timeout: 5000 });
     await page.waitForFunction(() => window.__chorus.state().liveRole === 1);
     assert.equal((await state(page)).beat, 0, 'keys typed past the last beat do not leak into the next take');
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(120);
     await shot(page, 'curtain-card');
     // F26: the menu pauses the card and the curtain.
     await page.keyboard.press('Escape');

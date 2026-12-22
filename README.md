@@ -4,7 +4,7 @@ A stage puzzle for the browser. You are the only actor in the company, and the p
 
 In Act III the rest of the cast has already recorded their parts and gone home. Their tapes can't be re-recorded, but you can get in their way.
 
-![Two taped roles and one live role on stage](docs/screenshots/tapes-mid-play.png)
+![A taped role and a live role on stage](docs/screenshots/tapes-mid-play.png)
 
 Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 1.
 
@@ -23,7 +23,8 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 | Undo one beat | Z or Backspace | Undo button |
 | Hold until the curtain | H | Hold button |
 | Retake this role | R | Retake button |
-| Go back a role | P | Prev role button |
+| Go back a role (clears that role's take; undo restores it) | P | Prev role button |
+| Ask for a nudge (offered after two failed curtains) | N | Nudge button |
 | Continue | Enter | Tap |
 | Watch the tapes / show their paths | T / G | Buttons |
 | Menu / mute | Esc / M | Buttons |
@@ -32,8 +33,10 @@ Settings include sound, reduced motion, reset progress and "unlock all scenes" (
 
 ## What is in the game
 - 20 scenes in three acts: Rehearsal (takes, marks, plates and doors), Props (crates, two door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record).
-- Every scene ships with a solution that the test suite replays, and a par found by exhaustive search. See `docs/SCENES.md`.
-- Two ribbons per scene: Clean (nobody stumbled) or Improv, and Brisk (at or under par).
+- Every scene ships with a solution that the test suite replays. Pars come from exhaustive search. See `docs/SCENES.md`.
+- Ribbons: Clean (nobody stumbled) or Improv for every scene, and Brisk (at or under par) where there is more than one way to finish. 33 ribbons in all.
+- If a scene won't come right, the game offers a nudge after two failed curtains, a stronger one after that, and a way to skip the scene after four.
+- A curtain call when the last scene is solved.
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.
 
 ## How it was built
@@ -55,6 +58,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Automated tests | `tests/` (unit and scene tests), `tests/e2e/smoke.mjs` (browser) |
 | Coverage report | `docs/coverage/` |
 | Independent AI QA findings | `docs/QA_REPORT.md` |
+| Which agent did what | `docs/AGENT_LOG.md` |
 | Playable build | This folder is the build: open `index.html` through any static server |
 | Build and run instructions | This file |
 | Known limitations | `docs/KNOWN_LIMITATIONS.md` |
