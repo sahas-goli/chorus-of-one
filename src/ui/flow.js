@@ -303,6 +303,8 @@ export class PlayFlow {
     this.back = restoredBack;
     // True while the toast on screen is about the beat just played (see clearBeatToast).
     this.beatToast = false;
+    // The take whose "blocked so far" line has been shown: it is said once a take (Y02).
+    this.soFarNoted = null;
     this.paused = false;
     this.run = null;
     this.cardUp = false;
@@ -608,8 +610,16 @@ export class PlayFlow {
       }
       case 'solved-intro':
       case 'opening':
+        this.skip();
+        break;
       case 'preview':
         this.skip();
+        // The key that stops the tapes is not played. Say so, or a line typed straight
+        // away is recorded one beat short without a sign (Y04).
+        if ((isMove || command === 'hold') && this.phase === 'play') {
+          this.host.toast('Back to your take');
+          this.beatToast = true;
+        }
         break;
       case 'stuck':
         // Only an explicit Enter acts here, and it does the gentle thing: one beat back.
@@ -645,9 +655,10 @@ export class PlayFlow {
     this.discarded = null;
     this.back = null;
     this.clearBeatToast();
-    this.host.move(session.state, events, this.tweenMs);
-    this.playEvents(events, session.liveRole, action, session.states[session.beat - 1], session.state);
-    this.noteBlocked(events, session.states[session.beat - 1], session.state);
+    const staged = this.staged(events);
+    this.host.move(session.state, staged, this.tweenMs);
+    this.playEvents(staged, session.liveRole, action, session.states[session.beat - 1], session.state);
+    this.noteBlocked(events, session.states[session.beat - 1], session.state, session.beat);
     this.describeBeat(events, session.states[session.beat - 1], session.state);
     this.host.progress();
     this.host.sync();
@@ -941,9 +952,10 @@ export class PlayFlow {
 
     for (const frame of frames) {
       if (this.run.skipping) break;
-      this.host.move(frame.state, frame.events, this.tweenMs);
-      this.playEvents(frame.events, session.liveRole, 'W', session.states[frame.beat - 1], frame.state);
-      this.noteBlocked(frame.events, session.states[frame.beat - 1], frame.state);
+      const staged = this.staged(frame.events);
+      this.host.move(frame.state, staged, this.tweenMs);
+      this.playEvents(staged, session.liveRole, 'W', session.states[frame.beat - 1], frame.state);
+      this.noteBlocked(frame.events, session.states[frame.beat - 1], frame.state, frame.beat);
       this.playhead = frame.beat;
       this.host.sync();
       yield frame.events.length ? 150 : 50;
@@ -955,6 +967,9 @@ export class PlayFlow {
     }
     yield this.tweenMs + 60;
 
+    // The curtain is coming down: a line about the last beats must not hang over the card
+    // for the next take (Y05).
+    if (this.phase !== 'solved-intro') this.clearBeatToast();
     if (this.phase === 'interlude') {
       yield* this.curtainTo(0, 240);
       // After an amended take the new script goes into its role's place and play returns to
@@ -1230,25 +1245,38 @@ export class PlayFlow {
    * - the live role's blocked move, once the whole cast is on stage, is a flub, and the line
    *   says that Undo takes it back (the hint of a1s4 gives the rule);
    * - before that it is a free bump, except into a wall: no later role can move a wall, so
-   *   the line warns that it will be a flub.
+   *   the line warns that it will be a flub. The warning is only given while the live role
+   *   is sure to stand where it will on opening night (Y01, see offPlan);
+   * - while part of the cast is still to come, a replaying role's blocked move is "blocked
+   *   so far", said once a take (Y02).
    * A tape stopped by an actor or a crate is the point of Act III and gets no line. In a
    * tape scene flubs cost nothing (there is no Clean ribbon), so only the shut-door line of
    * W09 is shown there.
    * One line a beat: the first that applies.
    */
-  noteBlocked(events, before, after = before) {
+  noteBlocked(events, before, after = before, beat = this.session.beat) {
     const session = this.session;
     const live = session.liveRole;
     const undo = this.control('Z', 'Undo');
     // Whether a flub costs the player anything in this scene.
     const counts = !this.level.improv;
+    const soFar = this.provisional();
+    const take = `${live}/${session.amending ?? ''}`;
     for (const event of events) {
       let line = '';
       if (event.type === 'flub') {
         const letter = roleStyle(event.role).letter;
         if (event.role === live) line = counts ? `Role ${letter} flubbed: ${this.blocker(event, before, after)} · ${undo} takes it back` : '';
-        else if ((counts && event.role >= session.locked) || this.shutDoor(event, before)) line = `Role ${letter} flubbed: ${this.blocker(event, before, after)}`;
-      } else if (counts && event.type === 'bump' && event.to && tileAt(this.level, event.to[0], event.to[1]) === '#') {
+        else if ((counts && event.role >= session.locked) || this.shutDoor(event, before)) {
+          // With part of the cast still to come this is not a flub yet: said once a take,
+          // and without the word (Y02).
+          if (!soFar) line = `Role ${letter} flubbed: ${this.blocker(event, before, after)}`;
+          else if (this.soFarNoted !== take) {
+            this.soFarNoted = take;
+            line = `Role ${letter} is blocked so far: ${this.blocker(event, before, after)}. A role still to come may clear the way`;
+          }
+        }
+      } else if (counts && event.type === 'bump' && event.to && tileAt(this.level, event.to[0], event.to[1]) === '#' && !this.offPlan(beat)) {
         line = `Blocked by a wall: on opening night that will be a flub · ${undo} takes it back`;
       }
       if (line) {
@@ -1259,10 +1287,46 @@ export class PlayFlow {
     }
   }
 
+  /**
+   * True while part of the cast is still to come: a replaying role's blocked move is then
+   * only "blocked so far", because a role not yet recorded may clear the way (Y02).
+   */
+  provisional() {
+    return this.mode !== 'opening' && !this.session.wholeCast;
+  }
+
+  /**
+   * The beat's events as they are shown and heard: while part of the cast is still to come
+   * a replaying role's blocked move looks and sounds like any other free bump (Y02).
+   */
+  staged(events) {
+    if (!this.provisional()) return events;
+    return events.map((event) => (event.type === 'flub' ? { ...event, type: 'bump' } : event));
+  }
+
+  /**
+   * True when the live role has had a free blocked move, on anything but a wall, before the
+   * given beat of this take. From then on it may stand somewhere other than where it will
+   * be on opening night, so nothing can be said for certain about the walls it meets (Y01).
+   * @param {number} beat the beat being played, counted from 1
+   */
+  offPlan(beat) {
+    const session = this.session;
+    const events = session.events;
+    for (let i = 0; i < beat - 1 && i < events.length; i += 1) {
+      for (const event of events[i]) {
+        if (event.type === 'bump' && event.role === session.liveRole && !(event.to && tileAt(this.level, event.to[0], event.to[1]) === '#')) return true;
+      }
+    }
+    return false;
+  }
+
   describeBeat(events, before = null, after = null) {
     const parts = [];
+    const soFar = this.provisional();
     for (const event of events) {
-      if (event.type === 'flub') {
+      if (event.type === 'flub' && soFar) parts.push(`Role ${roleStyle(event.role).letter} is blocked so far.`);
+      else if (event.type === 'flub') {
         const colour = this.shutDoor(event, before);
         parts.push(colour ? `Role ${roleStyle(event.role).letter} flubbed: the ${DOOR_STYLES[colour].name} door was shut.` : `Role ${roleStyle(event.role).letter} flubbed.`);
       } else if (event.type === 'bump') parts.push('Blocked.');
@@ -1322,7 +1386,7 @@ export class PlayFlow {
     } else if (preview) {
       track = { roles: level.roles, beats: level.beats, liveRole: -1, recorded: level.given, events: this.preview.events, playhead: this.playhead ?? 0 };
     } else {
-      track = { roles: level.roles, beats: level.beats, liveRole: session.liveRole, recorded: session.recorded, live: session.live, events: session.events, playhead: this.playhead ?? session.beat };
+      track = { roles: level.roles, beats: level.beats, liveRole: session.liveRole, recorded: session.recorded, live: session.live, events: session.events.map((beat) => this.staged(beat)), playhead: this.playhead ?? session.beat };
     }
     const playing = this.phase === 'play' && session.status === 'playing';
     const shownBeat = opening || preview
@@ -1348,6 +1412,8 @@ export class PlayFlow {
       // The par is named only once the scene has been solved (W02).
       par: this.showPar() ? playerPar(level) : null,
       flubs: opening ? this.replay.flubs : preview ? 0 : session.flubs,
+      // True while part of the cast is still to come: the count is then "blocked so far" (Y02).
+      soFar: !opening && !preview && this.provisional(),
       canUndo: this.phase !== 'intro' && !(this.phase === 'play' && session.beat === 0 && session.liveRole === taped && amending === null && !this.discarded),
       canRetake: this.phase !== 'intro' && this.phase !== 'preview',
       canPrev: session.liveRole > taped && amending === null && !preview,

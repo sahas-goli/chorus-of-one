@@ -494,6 +494,45 @@ async function main() {
       assert.deepEqual(problems, [], 'sixth review checks: no console errors');
     }
 
+    /* ---------------- eighth review: Y02, Y03, Y08 ---------------- */
+    {
+      const eight = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      const p8 = await eight.newPage();
+      watch(p8);
+      await p8.goto(base);
+      await p8.waitForSelector('#screen-title:not([hidden])');
+      // Y03: jump, solve III-1, back to the title: the link is the way back into Act III.
+      await p8.click('#btn-jump');
+      await p8.waitForSelector('#screen-play:not([hidden])');
+      await p8.evaluate((scripts) => window.__chorus.solveWith(scripts), tapes.solution);
+      await p8.evaluate(() => window.__chorus.skip());
+      await waitPhase(p8, 'result');
+      await p8.reload();
+      await p8.waitForSelector('#screen-title:not([hidden])');
+      assert.equal(await p8.locator('#btn-play').textContent(), 'Continue');
+      assert.equal(await p8.locator('#btn-jump').textContent(), 'Back to Act III', 'Y03: the title keeps a way back to the act that was played');
+      assert.equal(await p8.locator('#title-jump-lead').textContent(), 'Where you left off: ');
+      assert.ok(await p8.locator('#title-jump-more').isHidden());
+      await p8.click('#btn-jump');
+      await p8.waitForSelector('#screen-play:not([hidden])');
+      assert.equal((await state(p8)).sceneId, LEVELS[LEVELS.indexOf(tapes) + 1].id, 'Y03: it opens the next unsolved scene of Act III');
+      // Y08: the credits after a curtain call with scenes unsolved do not say "every part".
+      await p8.reload();
+      await p8.waitForSelector('#screen-title:not([hidden])');
+      await p8.click('#btn-credits');
+      assert.ok(await p8.locator('#finale-line').isHidden(), 'the plain credits have no curtain-call line');
+      // Y02: the middle take of II-8 counts an earlier role's blocked moves as blocked so far.
+      const billing = pick((def) => def.id === 'a2s8', 'scene a2s8');
+      await load(p8, billing);
+      await press(p8, 'UWWWDDDLLLLLLL');
+      await nextTake(p8);
+      await press(p8, 'DDWWWWWWWDLLL');
+      assert.match(await p8.locator('#beat-status').textContent(), /8 blocked so far/, 'Y02: the status line does not call them flubs');
+      assert.equal(await p8.locator('#beat-status .flub-count').count(), 0, 'Y02: and nothing is red');
+      await eight.close();
+      assert.deepEqual(problems, [], 'eighth review checks: no console errors');
+    }
+
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     watch(page);

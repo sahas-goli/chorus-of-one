@@ -3,7 +3,7 @@
 All production code is written by AI coding agents. AI agents did the directing, the building and the testing so far, working for the entrant, who owns the entry and its repository. No person has yet played the game or heard its sound. Agent roles:
 - **A directing agent** (the main session) writes the requirements and this plan, briefs the other agents and puts their work together.
 - **Development agents** write the core logic, the interface and the scenes.
-- **Separate review agents**, with no part in writing the code, test the finished game and write `docs/QA_REPORT.md` and `docs/QA_RETEST_4.md` to `docs/QA_RETEST_7.md`.
+- **Separate review agents**, with no part in writing the code, test the finished game and write `docs/QA_REPORT.md` and `docs/QA_RETEST_4.md` to `docs/QA_RETEST_8.md`.
 
 | Step | What | Done when |
 |---|---|---|

@@ -7,7 +7,7 @@ import { attachKeyboard } from './input.js';
 import { ICONS, rosette } from './icons.js';
 import { Attract } from './attract.js';
 import { ribbonKinds } from './flow.js';
-import { ACTS, actStarts, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
+import { ACTS, actReturnIndex, actStarts, creditsLine, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
 import { PlayScreen } from './play.js';
 import { FinaleRenderer, TitleRenderer, drawThumbnail } from './render.js';
 import { createStore, defaultSave, progressSummary, recordSkip, recordSolve, setHelp, setProgress } from './storage.js';
@@ -136,6 +136,23 @@ function boot({ defs, levels }) {
 
   /** The scene with a saved rehearsal, or -1. */
   const rehearsing = () => resumeIndex(ids, save.progress, openScenes());
+  /** The scene the title's main button opens: a saved rehearsal first. */
+  const continueIndex = () => {
+    const resume = rehearsing();
+    return resume >= 0 ? resume : nextScene();
+  };
+  /**
+   * Where the link under the title's buttons leads, or -1 when it is not shown. Until the
+   * first tape scene is solved it is the jump to that scene. After that it is the way back
+   * to the next open unsolved scene of that act, for as long as the main button leads
+   * somewhere else (Y03).
+   */
+  const jumpIndex = () => {
+    if (tapeIndex <= 0) return -1;
+    if (!save.solved[ids[tapeIndex]]) return tapeIndex;
+    const back = actReturnIndex(levels, levels[tapeIndex].act ?? 1, save.solved, openScenes(), save.skipped);
+    return back === continueIndex() ? -1 : back;
+  };
 
   function show(name, options = {}) {
     if (screen === 'play' && name !== 'play') play.leave();
@@ -148,8 +165,20 @@ function boot({ defs, levels }) {
       const begun = done > 0 || Object.keys(save.skipped).length > 0;
       // A rehearsal in progress comes first, even when every scene is solved.
       $('btn-play').textContent = rehearsing() >= 0 ? 'Continue' : !begun ? 'Play' : done === ids.length ? 'Play again' : 'Continue';
-      // The way straight to the tapes is offered until its scene has been solved.
-      $('title-jump').hidden = tapeIndex <= 0 || Boolean(save.solved[ids[tapeIndex]]);
+      // The way straight to the tapes is offered until its scene has been solved; after
+      // that the same line is the way back into that act.
+      const jump = jumpIndex();
+      $('title-jump').hidden = jump < 0;
+      if (jump >= 0) {
+        const act = roman(levels[tapeIndex].act ?? 1);
+        const back = jump !== tapeIndex;
+        $('title-jump-lead').textContent = back ? 'Where you left off: ' : 'Short of time? ';
+        $('title-jump-more').hidden = back;
+        $('btn-jump').textContent = back ? `Back to Act ${act}` : `Jump to Act ${act}: locked tapes`;
+        $('btn-jump').title = back
+          ? `Opens the next unsolved scene of Act ${act}.`
+          : `Opens the first scene of Act ${act}. Acts I and II teach the takes, plates, doors and crates it builds on.`;
+      }
       $('btn-play').focus({ preventScroll: true });
     } else if (name === 'select') {
       buildSelect();
@@ -169,6 +198,7 @@ function boot({ defs, levels }) {
       announce(`Curtain call. The whole company takes a bow. ${line}`);
     } else if (name === 'credits') {
       $('finale-line').hidden = !options.finale;
+      $('finale-line').textContent = creditsLine(progressSummary(save, levels));
       $('credits-heading').textContent = options.finale ? 'Curtain call' : 'Credits';
       $('screen-credits').scrollTop = 0;
       document.querySelector('#screen-credits .icon-btn').focus({ preventScroll: true });
@@ -248,13 +278,13 @@ function boot({ defs, levels }) {
 
   $('btn-play').addEventListener('click', () => {
     audio.play('ui');
-    const resume = rehearsing();
-    show('play', { index: resume >= 0 ? resume : nextScene(), act: true });
+    show('play', { index: continueIndex(), act: true });
   });
   $('btn-jump').addEventListener('click', () => {
-    if (tapeIndex < 0) return;
+    const jump = jumpIndex();
+    if (jump < 0) return;
     audio.play('ui');
-    show('play', { index: tapeIndex, act: true });
+    show('play', { index: jump, act: true });
   });
   $('btn-scenes').addEventListener('click', () => {
     audio.play('ui');

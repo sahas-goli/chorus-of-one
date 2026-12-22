@@ -159,6 +159,36 @@ export function nextSceneIndex(ids, solved, unlockAll = false, skipped = {}, sta
 }
 
 /**
+ * Where the title's "Back to Act III" link leads (Y03): the first open scene of that act
+ * that is neither solved nor skipped, failing that its first open unsolved scene. -1 while
+ * the act's first scene is unsolved (the link is then still the jump to it) and when the
+ * act has nothing left to solve.
+ * @param {{id: string, act?: number}[]} levels scenes in play order
+ * @param {number} act the act's number
+ * @param {Record<string, unknown>} solved map of solved scene ids
+ * @param {boolean[]} open which scenes are unlocked (see unlockedFlags)
+ * @param {Record<string, unknown>} [skipped] scenes the player skipped without solving
+ */
+export function actReturnIndex(levels, act, solved, open, skipped = {}) {
+  const first = levels.findIndex((level) => (level.act ?? 1) === act);
+  if (first < 0 || !solved[levels[first].id]) return -1;
+  const waiting = (index, skippedToo) => (levels[index].act ?? 1) === act && open[index] && !solved[levels[index].id] && (skippedToo || !skipped[levels[index].id]);
+  const fresh = levels.findIndex((_, index) => waiting(index, false));
+  return fresh >= 0 ? fresh : levels.findIndex((_, index) => waiting(index, true));
+}
+
+/**
+ * The line over the credits after the curtain call. It only says that every part was played
+ * when every scene has been solved (Y08).
+ * @param {{solved: number, total: number}} summary
+ */
+export function creditsLine({ solved, total }) {
+  if (solved >= total) return 'You played every part, and the house is on its feet. Bravo.';
+  const owed = total - solved;
+  return `You took your bow, and the house is on its feet. ${owed === 1 ? 'One scene is' : `${owed} scenes are`} still waiting for you.`;
+}
+
+/**
  * The scene whose rehearsal is saved, if it can still be opened: where the title's button
  * leads, whatever else is solved. -1 when there is no rehearsal to go back to.
  * @param {string[]} ids scene ids in play order

@@ -726,6 +726,7 @@ canvas.thumb { width: 100%; height: 64px; }
 /* A status line wraps only between its parts, never inside one. */
 .seg { display: inline-block; white-space: nowrap; }
 .flub-count { color: #ff9aa5; font-weight: 700; }
+.blocked-count { color: var(--muted); }
 .beat-track { display: grid; gap: 4px; }
 .track-row {
   display: grid;

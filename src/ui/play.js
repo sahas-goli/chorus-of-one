@@ -715,7 +715,9 @@ export class PlayScreen {
       `Beat <b>${hud.beat}</b>/${hud.beats}`,
       hud.preview ? '' : `<span ${counts}>${hud.taped ? 'Your moves' : 'Moves'} <b>${hud.steps}</b></span>`,
       hud.preview || hud.par === null ? '' : `<span ${counts}>Par ${hud.par}</span>`,
-      hud.flubs ? `<span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? '' : 's'}</span>` : '',
+      !hud.flubs ? '' : hud.soFar
+        ? `<span class="blocked-count" title="A role still to come may clear the way. Only a move that is blocked on opening night is a flub.">${hud.flubs} blocked so far</span>`
+        : `<span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? '' : 's'}</span>`,
     ]);
     $('btn-undo').disabled = !hud.canUndo;
     $('btn-retake').disabled = !hud.canRetake;
