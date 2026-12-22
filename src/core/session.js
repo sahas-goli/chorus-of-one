@@ -47,9 +47,11 @@ export function replayFrames(level, scripts) {
   return { states, events, flubs, steps, solved, ribbons };
 }
 
-function checkSaved(level, recorded, live) {
-  if (!Array.isArray(recorded) || recorded.length >= level.roles) {
-    throw new Error(`Expected fewer than ${level.roles} recorded scripts`);
+function checkSaved(level, recorded, live, amend) {
+  const amending = amend !== null;
+  // While a role is being re-recorded every role may already have a script.
+  if (!Array.isArray(recorded) || recorded.length > level.roles - (amending ? 0 : 1)) {
+    throw new Error(amending ? `Expected at most ${level.roles} recorded scripts` : `Expected fewer than ${level.roles} recorded scripts`);
   }
   if (recorded.some((script) => !isScript(script) || script.length !== level.beats)) {
     throw new Error(`Recorded scripts must be ${level.beats} actions of U, D, L, R, W`);
@@ -60,6 +62,9 @@ function checkSaved(level, recorded, live) {
   if (!isScript(live) || live.length > level.beats) {
     throw new Error(`Live script must be at most ${level.beats} actions of U, D, L, R, W`);
   }
+  if (amending && !(Number.isInteger(amend) && amend >= level.given.length && amend < recorded.length)) {
+    throw new Error('The role being re-recorded must be a recorded role that is not on tape');
+  }
 }
 
 /**
@@ -68,45 +73,67 @@ function checkSaved(level, recorded, live) {
  * Scripts record the action the player attempted, including bumps, so a move that is
  * blocked in its own take can succeed when replayed beside a later role.
  *
+ * Roles are recorded in order. A role that already has a take can also be **amended**:
+ * re-recorded on its own while every other recorded role, the later ones included, replays
+ * around it (`amend`). The simulation is deterministic, so this is one script being
+ * replaced and the scene run again. While a role is being amended its earlier take is
+ * kept, so that the amendment can be called off (`cancelAmend`).
+ *
  * @param {Level} level
- * @param {{recorded?: string[], live?: string}} [saved] full scripts of the roles already
- *   recorded (they must begin with the scene's taped scripts, `level.given`, which are also
- *   the default), and the live role's actions so far
+ * @param {{recorded?: string[], live?: string, amend?: number|null}} [saved] full scripts of
+ *   the roles already recorded (they must begin with the scene's taped scripts,
+ *   `level.given`, which are also the default), the live role's actions so far, and the
+ *   role being amended, if one is (then `recorded` holds that role's earlier take and may
+ *   hold a script for every role)
  * @returns {Session}
  */
 export function createSession(level, saved = {}) {
   const locked = level.given.length;
   let recorded = [...(saved.recorded ?? level.given)];
   let live = saved.live ?? '';
-  checkSaved(level, recorded, live);
-  let take = runTake(level, [...recorded, live]);
+  /** The role being re-recorded beside the others, or null in the ordinary order. */
+  let amend = saved.amend ?? null;
+  checkSaved(level, recorded, live, amend);
 
-  const setScripts = (nextRecorded, nextLive) => {
+  /** Every script as it stands, in role order: the live one in its role's place. */
+  const scripts = () => (amend === null ? [...recorded, live] : recorded.map((script, role) => (role === amend ? live : script)));
+  const liveRole = () => amend ?? recorded.length;
+  const run = () => runTake(level, scripts(), liveRole());
+  let take = run();
+
+  const setScripts = (nextRecorded, nextLive, nextAmend = amend) => {
     recorded = nextRecorded;
     live = nextLive;
-    take = runTake(level, [...recorded, live]);
+    amend = nextAmend;
+    take = run();
   };
   const currentState = () => take.states[take.states.length - 1];
   const atCurtain = () => live.length === level.beats;
-  const solved = () => atCurtain() && isSolved(level, currentState(), recorded.length + 1);
+  const onStage = () => recorded.length + (amend === null ? 1 : 0);
+  const solved = () => atCurtain() && isSolved(level, currentState(), onStage());
   const status = () => {
     if (!atCurtain()) return 'playing';
     return solved() ? 'solved' : 'curtain';
   };
-  const canAdvance = () => status() === 'curtain' && recorded.length < level.roles - 1;
+  const canAdvance = () => status() === 'curtain' && onStage() < level.roles;
+  const canAmend = (role) => Number.isInteger(role) && role >= locked && role < recorded.length && role !== amend;
 
   /**
    * @typedef {object} Session
    * @property {Level} level
    * @property {number} locked number of leading roles on tape (level.given.length)
    * @property {number} liveRole 0-based role being played
+   * @property {number|null} amending the role being re-recorded beside the others, or null
    * @property {number} beat beats played in the current take
    * @property {State} state current state
    * @property {State[]} states states of the current take, states[0] is the initial layout
    * @property {Event[][]} events events of the current take, one list per beat played
    * @property {Event[]} lastEvents events of the most recent beat ([] at beat 0)
-   * @property {string[]} recorded scripts of the recorded roles (a copy)
+   * @property {string[]} recorded scripts of the recorded roles (a copy). While a role is
+   *   being amended this still holds its earlier take, at that role's index
    * @property {string} live the live role's actions so far
+   * @property {string[]} scripts every script as it stands, in role order, the live one
+   *   (which may be unfinished) in its role's place
    * @property {'playing'|'curtain'|'solved'} status
    * @property {boolean} canAdvance true when nextTake() would start a new take
    * @property {number} flubs flubs in the current run
@@ -120,7 +147,10 @@ export function createSession(level, saved = {}) {
       return locked;
     },
     get liveRole() {
-      return recorded.length;
+      return liveRole();
+    },
+    get amending() {
+      return amend;
     },
     get beat() {
       return live.length;
@@ -143,6 +173,9 @@ export function createSession(level, saved = {}) {
     get live() {
       return live;
     },
+    get scripts() {
+      return scripts();
+    },
     get status() {
       return status();
     },
@@ -153,10 +186,16 @@ export function createSession(level, saved = {}) {
       return totalFlubs(currentState());
     },
     get steps() {
-      return countSteps([...recorded, live]);
+      return countSteps(scripts());
     },
+    /**
+     * Ribbons are judged on the scripts as opening night will play them: every role
+     * replaying, the last one live. So they do not depend on which role was recorded last.
+     */
     get ribbons() {
-      return solved() ? computeRibbons(level, this.flubs, this.steps) : null;
+      if (!solved()) return null;
+      const flubs = amend === null ? this.flubs : runTake(level, scripts()).flubs;
+      return computeRibbons(level, flubs, this.steps);
     },
 
     /**
@@ -198,22 +237,65 @@ export function createSession(level, saved = {}) {
 
     /**
      * Discards the current take and the previous role's recording; that role is live again.
-     * Taped roles are locked: they are never discarded.
+     * Taped roles are locked: they are never discarded. Refused while a role is being
+     * amended (finish that take or call it off first).
      * @returns {boolean} false when the first role the player records is already live
      */
     previousRole() {
-      if (recorded.length <= locked) return false;
+      if (amend !== null || recorded.length <= locked) return false;
       setScripts(recorded.slice(0, -1), '');
       return true;
     },
 
     /**
      * At curtain with roles remaining: records the live script and starts the next role.
+     * After an amended take this puts the new script in its role's place and goes back to
+     * the first role that has no take yet.
      * @returns {boolean} false when not at curtain or no role remains
      */
     nextTake() {
       if (!canAdvance()) return false;
-      setScripts([...recorded, live], '');
+      if (amend === null) setScripts([...recorded, live], '');
+      else setScripts(recorded.map((script, role) => (role === amend ? live : script)), '', null);
+      return true;
+    },
+
+    /**
+     * Whether `amend(role)` would start: the role has a recorded take, is not on tape and
+     * is not the one being played.
+     * @param {number} role 0-based
+     */
+    canAmend(role) {
+      return canAmend(role);
+    },
+
+    /**
+     * Starts re-recording one earlier role from beat 0. Every other recorded role keeps its
+     * script and replays, the later ones too. What becomes of the take in hand:
+     * - a finished take (the curtain has fallen on it) is kept as that role's script;
+     * - an unfinished take of a role that had no script yet is set aside (not on stage);
+     * - an unfinished amendment is dropped and that role keeps its earlier take.
+     * @param {number} role 0-based
+     * @returns {boolean} false when the role cannot be amended (see canAmend)
+     */
+    amend(role) {
+      if (!canAmend(role)) return false;
+      let next = recorded;
+      if (atCurtain()) next = amend === null ? [...recorded, live] : recorded.map((script, r) => (r === amend ? live : script));
+      setScripts(next, '', role);
+      return true;
+    },
+
+    /**
+     * Calls off the amendment: the role keeps its earlier take and play goes back to where
+     * it would be without it, which is the first role with no take (at beat 0) or, when
+     * every role has one, the curtain of the last role.
+     * @returns {boolean} false when no role is being amended
+     */
+    cancelAmend() {
+      if (amend === null) return false;
+      if (recorded.length === level.roles) setScripts(recorded.slice(0, -1), recorded[recorded.length - 1], null);
+      else setScripts(recorded, '', null);
       return true;
     },
   };

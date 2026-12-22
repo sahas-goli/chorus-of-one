@@ -213,6 +213,227 @@ async function main() {
 
   try {
     /* ---------------- desktop: title, attract replay, scene select ---------------- */
+    /* ---------------- sixth review: W01 to W11 ---------------- */
+    {
+      const byId = (id) => pick((def) => def.id === id, `scene ${id}`);
+      const [asIf, hold, billing, order] = ['a1s4', 'a2s7', 'a2s8', 'a3s9'].map(byId);
+      const six = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      const p6 = await six.newPage();
+      watch(p6);
+      await p6.goto(base);
+      await p6.waitForSelector('#screen-title:not([hidden])');
+      const live = (text) => p6.waitForFunction((want) => new RegExp(want).test(document.getElementById('live').textContent), text, { timeout: 5000 });
+      const toast = (text) => p6.waitForFunction((want) => !document.getElementById('toast').hidden && new RegExp(want).test(document.getElementById('toast').textContent), text, { timeout: 5000 });
+
+      // W02: no par in the status line until the scene has been solved once.
+      await load(p6, hold);
+      assert.doesNotMatch(await p6.locator('#beat-status').textContent(), /Par/, 'W02: an unsolved scene does not name its par');
+      // W10: the live region follows a wait and an undo.
+      await press(p6, 'WWW');
+      await live(`^Beat 4 of ${hold.beats}\\.$`);
+      await p6.keyboard.press('ArrowLeft');
+      await live(`Beat 5 of ${hold.beats}\\.$`);
+      await p6.keyboard.press('Space');
+      await live(`^Beat 6 of ${hold.beats}\\.$`);
+      await p6.keyboard.press('z');
+      await live(`^Back to beat 5 of ${hold.beats}\\.$`);
+      assert.match(await p6.locator('#beat-status').textContent(), /Beat 5\//, 'W10: and so does the status line');
+      await p6.evaluate((scripts) => window.__chorus.solveWith(scripts), hold.solution);
+      await p6.evaluate(() => window.__chorus.skip());
+      await waitPhase(p6, 'result');
+      assert.match(await p6.locator('.result-summary').textContent(), new RegExp(`\\(par ${hold.par}\\)`), 'W02: the result card names the par');
+      await p6.click('.card-result [data-act="again"]');
+      await waitPhase(p6, 'intro');
+      await p6.keyboard.press('Enter');
+      await waitPhase(p6, 'play');
+      assert.match(await p6.locator('#beat-status').textContent(), new RegExp(`Par ${hold.par}\\b`), 'W02: once solved, the status line names the par');
+
+      // W09: a replaying role that walks into a shut door is named on screen with the door.
+      await load(p6, asIf);
+      await press(p6, asIf.solution[0]);
+      await nextTake(p6);
+      await press(p6, 'W'.repeat(asIf.beats - 1));
+      await toast('^Role A flubbed: the .+ door was shut$');
+      await p6.keyboard.press('Space');
+      await p6.waitForSelector('.card-stuck');
+
+      // W01: in II-8, record a wrong Role A, then B and C; the curtain fails; re-record only
+      // Role A and the scene is solved with both ribbons.
+      await load(p6, billing);
+      await press(p6, 'W'.repeat(billing.beats));
+      await nextTake(p6);
+      await press(p6, billing.solution[1]);
+      await nextTake(p6);
+      await press(p6, billing.solution[2]);
+      await p6.waitForSelector('.card-stuck');
+      assert.equal((await state(p6)).fails, 1);
+      assert.deepEqual(await p6.locator('.card-stuck [data-act^="amend"]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), ['Re-record Role A', 'Re-record Role B'], 'W01: the card offers each other role');
+      assert.equal(await p6.locator('.card-stuck [data-act="prev"]').count(), 0);
+      await dockedClear(p6, 'desktop with two roles to re-record');
+      // The key: 1 picks Role A, and Z straight away puts the card back.
+      await p6.keyboard.press('1');
+      await p6.waitForFunction(() => window.__chorus.state().amending === 0);
+      await toast('^Re-recording Role A · the other takes are kept');
+      assert.match(await p6.locator('#take-status').textContent(), /Re-recording Role A.* · the other takes replay/);
+      await p6.keyboard.press('z');
+      await p6.waitForSelector('.card-stuck');
+      assert.equal((await state(p6)).amending, null, 'W01: undo calls the amendment off');
+      assert.equal((await state(p6)).fails, 1, 'W01: the old curtain is not counted again');
+      // The button on the card.
+      await p6.click('.card-stuck [data-act="amend0"]');
+      await p6.waitForFunction(() => window.__chorus.state().amending === 0 && window.__chorus.state().phase === 'play');
+      assert.deepEqual(await p6.evaluate(() => window.__chorus.session.recorded.slice(1)), billing.solution.slice(1), 'W01: the later takes are kept');
+      assert.equal(await p6.evaluate(() => window.__chorus.session.state.actors.length), 3, 'W01: and they are on stage');
+      assert.deepEqual(await p6.locator('.track-row').evaluateAll((rows) => rows.map((row) => row.dataset.status)), ['live', 'recorded', 'recorded']);
+      assert.ok(await p6.locator('#btn-prev').isDisabled(), 'W01: Prev role is off while a role is being re-recorded');
+      await press(p6, billing.solution[0].slice(0, 3));
+      // An interrupted amendment survives a reload.
+      await p6.reload();
+      await p6.waitForSelector('#screen-title:not([hidden])');
+      assert.match(await p6.locator('#btn-play').textContent(), /Continue/);
+      await open(p6, billing, { keep: true });
+      await p6.keyboard.press('Enter');
+      await waitPhase(p6, 'play');
+      const back = await state(p6);
+      assert.deepEqual([back.amending, back.liveRole, back.beat], [0, 0, 3], 'W01: the amendment is restored where it stopped');
+      await p6.waitForTimeout(700);
+      await shot(p6, 'amend-role');
+      await press(p6, billing.solution[0].slice(3));
+      await p6.waitForFunction(() => window.__chorus.state().status === 'solved');
+      await p6.evaluate(() => window.__chorus.skip());
+      await waitPhase(p6, 'result');
+      assert.equal(await p6.locator('.result-summary').textContent(), `${countSteps(billing.solution)} moves (par ${billing.par}) · no flubs`, 'W01: moves and flubs are those of the final scripts');
+      assert.equal(await p6.locator('.award.earned').count(), 2, 'W01: Clean and Brisk');
+      const kept = await p6.evaluate(() => window.__chorus.save().solved.a2s8);
+      assert.ok(kept.clean && kept.brisk && kept.steps === countSteps(billing.solution));
+
+      // W01: mid-take, an earlier role is picked in the role list; play comes back afterwards.
+      await load(p6, duet);
+      await press(p6, 'W'.repeat(duet.beats));
+      await nextTake(p6);
+      await press(p6, duet.solution[1].slice(0, 1));
+      await p6.click('.track-row:nth-child(1) .role-pick');
+      await p6.waitForFunction(() => window.__chorus.state().amending === 0);
+      assert.equal(await p6.locator('.track-row:nth-child(2) .role-pick:not([hidden])').count(), 0, 'W01: a role with no take cannot be picked');
+      await press(p6, duet.solution[0]);
+      await cardUp(p6);
+      assert.match(await p6.locator('.card-take').textContent(), /Role A's new take is in\./);
+      await p6.keyboard.press('Enter');
+      await waitPhase(p6, 'play');
+      await p6.waitForTimeout(150);
+      assert.deepEqual([(await state(p6)).amending, (await state(p6)).liveRole, (await state(p6)).beat], [null, 1, 0]);
+      await press(p6, duet.solution[1]);
+      await p6.waitForFunction(() => window.__chorus.state().status === 'solved');
+      await p6.evaluate(() => window.__chorus.skip());
+      await waitPhase(p6, 'result');
+
+      // W07: nudges asked for stay on an unsolved scene, but not once it is solved.
+      await load(p6, order);
+      const mine = order.solution.length - givenOf(order);
+      for (let role = 0; role < mine; role += 1) {
+        await p6.keyboard.press('h');
+        if (role + 1 < mine) await nextTake(p6);
+      }
+      await p6.waitForSelector('.card-stuck');
+      await p6.keyboard.press('r');
+      await p6.keyboard.press('h');
+      await p6.waitForSelector('.card-stuck [data-act="nudge"]');
+      await p6.click('.card-stuck [data-act="nudge"]');
+      assert.equal(await p6.locator('.card-stuck .nudge-text').textContent(), order.nudge);
+      assert.doesNotMatch(order.nudge + order.nudge2 + billing.nudge + billing.nudge2, /numbered/, 'W06: roles are lettered');
+      await p6.click('.card-stuck [data-act="hide-nudge"]');
+      assert.equal(await p6.locator('.card-stuck .stuck-nudge').count(), 0, 'W07: Hide takes the nudge off the card');
+      assert.match(await p6.locator('.card-stuck [data-act="nudge"]').textContent(), /Show the nudge/);
+      await p6.click('.card-stuck [data-act="nudge"]');
+      assert.equal(await p6.locator('.card-stuck .nudge-text').textContent(), order.nudge, 'W07: and it can be asked for again');
+      await p6.evaluate(() => window.__chorus.loadScene('a3s9'));
+      await p6.keyboard.press('Enter');
+      await p6.waitForSelector('.card-stuck .stuck-nudge');
+      await p6.evaluate((scripts) => window.__chorus.solveWith(scripts), order.solution);
+      await p6.evaluate(() => window.__chorus.skip());
+      await waitPhase(p6, 'result');
+      await p6.keyboard.press('z');
+      await waitPhase(p6, 'play');
+      assert.ok(await p6.isHidden('#nudge-line'), 'W07: a solved scene does not show the nudge');
+      await p6.evaluate(() => window.__chorus.loadScene('a3s9'));
+      await p6.keyboard.press('Enter');
+      await waitPhase(p6, 'play');
+      assert.ok(await p6.isHidden('#nudge-line'), 'W07: nor when it is opened again');
+
+      // W08: the Bravo card covers no actor in the final pose, in the four layouts reviewed.
+      const covered = async (page, def) => {
+        await page.evaluate((id) => window.__chorus.loadScene(id, { fresh: true }), def.id);
+        await page.evaluate((scripts) => window.__chorus.solveWith(scripts), def.solution);
+        await page.evaluate(() => window.__chorus.skip());
+        await waitPhase(page, 'result');
+        return page.evaluate(() => {
+          // Where the card comes to rest (it slides in for a third of a second).
+          const el = document.querySelector('.card-result');
+          const left = parseFloat(el.style.left);
+          const top = parseFloat(el.style.top);
+          const card = { left, top, right: left + el.offsetWidth, bottom: top + el.offsetHeight };
+          const inside = card.left >= 0 && card.top >= 0 && card.right <= window.innerWidth && card.bottom <= window.innerHeight;
+          const hit = window.__chorus.actorRects().filter((a) => a.left < card.right - 1 && a.right > card.left + 1 && a.top < card.bottom - 1 && a.bottom > card.top + 1).length;
+          return { hit, inside };
+        });
+      };
+      for (const [width, height] of [[1366, 650], [1280, 800], [1440, 900]]) {
+        await p6.setViewportSize({ width, height });
+        await p6.waitForTimeout(150);
+        for (const def of LEVELS) {
+          assert.deepEqual(await covered(p6, def), { hit: 0, inside: true }, `W08: ${def.id} at ${width}x${height}: the Bravo card covers nobody`);
+          if (def.id === order.id) assert.ok(await reachable(p6, '.card-result [data-act="next"]'));
+        }
+      }
+      await six.close();
+
+      const sixPhone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+      const m6 = await sixPhone.newPage();
+      watch(m6);
+      await m6.goto(base);
+      await m6.waitForSelector('#screen-title:not([hidden])');
+      for (const def of LEVELS) {
+        assert.deepEqual(await covered(m6, def), { hit: 0, inside: true }, `W08: ${def.id} at 390x844: the Bravo card covers nobody`);
+        if (def.id === order.id) {
+          assert.ok(await reachable(m6, '.card-result [data-act="next"]'));
+          await m6.waitForTimeout(500);
+          await shot(m6, 'mobile-bravo-clear');
+        }
+      }
+      // W11: the phone Scenes page. A rehearsal is left in a solved scene, so its card carries
+      // the tick and "In rehearsal" together.
+      await m6.evaluate((id) => window.__chorus.loadScene(id, { fresh: true }), LEVELS[6].id);
+      await m6.keyboard.press('Enter');
+      await waitPhase(m6, 'play');
+      await m6.keyboard.press('Space');
+      await m6.keyboard.press('Escape');
+      await m6.click('#dlg-menu button[value="scenes"]');
+      await m6.waitForSelector('#screen-select:not([hidden]) .scene-card.rehearsing');
+      const scenesPage = await m6.evaluate(() => {
+        const mute = document.getElementById('btn-mute').getBoundingClientRect();
+        const over = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.left < mute.right && r.right > mute.left && r.top < mute.bottom && r.bottom > mute.top;
+        };
+        return {
+          muteOverCard: [...document.querySelectorAll('.scene-card')].filter(over).length,
+          tallHeads: [...document.querySelectorAll('.act-title > span')].filter((el) => el.getBoundingClientRect().height > 34).map((el) => el.textContent),
+          tallNumbers: [...document.querySelectorAll('.scene-card .card-no')].filter((el) => el.getBoundingClientRect().height > 26).map((el) => el.textContent),
+          tag: document.querySelector('.scene-card.rehearsing .rehearsing-tag')?.getBoundingClientRect().height ?? 0,
+        };
+      });
+      assert.equal(scenesPage.muteOverCard, 0, 'W11: the mute button does not lie over a scene card where the page opens');
+      assert.deepEqual(scenesPage.tallHeads, [], 'W11: no act heading breaks in two');
+      assert.deepEqual(scenesPage.tallNumbers, [], 'W11: "Scene 7" and its tick stay on one line');
+      assert.ok(scenesPage.tag > 0 && scenesPage.tag < 24, 'W11: "In rehearsal" is on one line');
+      await m6.evaluate(() => window.scrollTo(0, 400));
+      await m6.waitForTimeout(100);
+      assert.ok(await m6.evaluate(() => document.getElementById('btn-mute').getBoundingClientRect().bottom < 0), 'W11: the mute button scrolls away with the page head');
+      await shot(m6, 'mobile-scenes-rehearsal');
+      await sixPhone.close();
+      assert.deepEqual(problems, [], 'sixth review checks: no console errors');
+    }
+
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     watch(page);
@@ -315,8 +536,18 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__chorus.session.live), wrongWay.slice(0, -1), 'Enter on the card undoes one beat');
     assert.ok(await page.isVisible('#btn-nudge'), 'the nudge button stays within reach while playing');
     await page.keyboard.press('n');
-    assert.equal((await page.locator('#nudge-line').textContent()).replace(/^Nudge\s*/, ''), first.nudge, 'N shows the nudge');
+    assert.equal(await page.locator('#nudge-line .nudge-text').textContent(), first.nudge, 'N shows the nudge');
     assert.equal((await state(page)).nudgesShown, 1);
+    // W07: X (or the Hide button) takes the nudge off the screen; N brings the same one back.
+    await page.keyboard.press('x');
+    assert.ok(await page.isHidden('#nudge-line'), 'W07: X hides the nudge');
+    assert.match(await page.locator('#btn-nudge').textContent(), /Show the nudge/);
+    await page.keyboard.press('n');
+    assert.equal(await page.locator('#nudge-line .nudge-text').textContent(), first.nudge, 'W07: N shows the hidden nudge again');
+    assert.equal((await state(page)).nudgesShown, 1, 'W07: showing a hidden nudge does not use up the next one');
+    await page.click('#nudge-line [data-act="hide-nudge"]');
+    assert.ok(await page.isHidden('#nudge-line'), 'W07: the Hide button hides the nudge');
+    await page.keyboard.press('n');
     await page.waitForTimeout(300);
     await shot(page, 'nudge');
     await press(page, wrongWay.slice(-1));
@@ -523,6 +754,8 @@ async function main() {
     assert.equal(restored.liveRole, 1, 'F11: the recorded role came back');
     assert.equal(restored.beat, half, 'F11: and the take in progress');
     assert.match(await page.locator('#toast').textContent(), /restored/i);
+    // The live region is filled on the next animation frame, so wait for it instead of reading it at once.
+    await page.waitForFunction(() => /restored/i.test(document.getElementById('live').textContent), null, { timeout: 5000 }).catch(() => {});
     assert.match(await page.locator('#live').textContent(), /restored/i, 'F17: toasts reach the live region');
 
     await press(page, duet.solution[1].slice(half));

@@ -103,6 +103,8 @@ function boot({ defs, levels }) {
       save = setHelp(save, ids[index], help);
       persist();
     },
+    // The par is shown in the status line, and old nudges stay out of sight, once a scene is solved.
+    isSolved: (index) => Boolean(save.solved[ids[index]]),
     onSkip: (index) => {
       save = setProgress(recordSkip(save, ids[index]), ids[index], null);
       persist();
@@ -429,6 +431,7 @@ function boot({ defs, levels }) {
       save: () => save,
       progress: () => save.progress,
       skip: () => play.skip(),
+      actorRects: () => play.actorRects(),
       state: () => ({ screen, solved: Object.keys(save.solved), ...play.summary() }),
     };
   }

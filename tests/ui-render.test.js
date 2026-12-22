@@ -158,6 +158,33 @@ describe('stage renderer', () => {
     assert.equal(renderer.resize(), true, 'a new size rebuilds the layers');
   });
 
+  test('wing markers stand for the roles that are not on stage, and only for those', () => {
+    const level = levels.reduce((best, l) => (l.roles > best.roles ? l : best));
+    const renderer = new StageRenderer(stubCanvas(900, 560));
+    renderer.resize();
+    renderer.setLevel(level);
+    const marked = [];
+    const draw = renderer.drawWingMarker.bind(renderer);
+    renderer.drawWingMarker = (ctx, x, y, role) => {
+      marked.push(role);
+      draw(ctx, x, y, role);
+    };
+    const animator = new StageAnimator();
+    const view = (state, liveRole) => {
+      animator.snap(level, state, 0);
+      marked.length = 0;
+      renderer.draw({ sample: animator.sample(0), state: animator.state, liveRole, taped: 0, mode: 'play', paths: [], curtain: 1, time: 0, reduced: true });
+      return [...marked];
+    };
+    const full = replayFrames(level, level.solution).states[0];
+    const firstOnly = { ...full, actors: full.actors.slice(0, 1) };
+    assert.deepEqual(view(firstOnly, 0), Array.from({ length: level.roles - 1 }, (_, i) => i + 1), 'every later role waits in the wings');
+    // W01: an earlier role is being re-recorded and the later ones are on stage beside it.
+    assert.deepEqual(view(full, 0), []);
+    const allButLast = { ...full, actors: full.actors.slice(0, level.roles - 1) };
+    assert.deepEqual(view(allButLast, 0), [level.roles - 1], 'only the role without a take is marked');
+  });
+
   test('characters, badges, symbols, portraits and thumbnails', () => {
     const ctx = stubContext();
     ROLE_STYLES.forEach((style, role) => {

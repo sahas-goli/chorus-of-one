@@ -16,6 +16,9 @@ const KEY_COMMANDS = Object.freeze({
   t: 'tapes',
   g: 'paths',
   n: 'nudge',
+  x: 'hide-nudge',
+  // 1 to 4 pick a role (A to D) to record again while the other takes are kept.
+  1: 'amend0', 2: 'amend1', 3: 'amend2', 4: 'amend3',
   enter: 'continue',
   escape: 'menu', esc: 'menu',
   m: 'mute',
@@ -24,7 +27,7 @@ const KEY_COMMANDS = Object.freeze({
 /** Letter keys by physical position, so WASD and Z sit in the same place on any layout. */
 const CODE_COMMANDS = Object.freeze({
   KeyW: 'U', KeyA: 'L', KeyS: 'D', KeyD: 'R',
-  KeyZ: 'undo', KeyR: 'retake', KeyP: 'prev', KeyH: 'hold', KeyT: 'tapes', KeyG: 'paths', KeyN: 'nudge', KeyM: 'mute',
+  KeyZ: 'undo', KeyR: 'retake', KeyP: 'prev', KeyH: 'hold', KeyT: 'tapes', KeyG: 'paths', KeyN: 'nudge', KeyX: 'hide-nudge', KeyM: 'mute',
 });
 
 export const MOVES = Object.freeze(['U', 'D', 'L', 'R', 'W']);
@@ -227,6 +230,54 @@ export function actCardFor(levels, index) {
   const at = groups.findIndex((group) => group.scenes[0].index === index);
   const act = at > 0 ? ACTS[groups[at].act] : null;
   return act ? { label: `Act ${roman(groups[at].act)}`, name: act.name, line: act.line } : null;
+}
+
+/**
+ * Where to put a card of `w` by `h` so that it covers none of the rectangles in `avoid`
+ * (the actors in their final pose): the middle of the stage when that is clear, otherwise
+ * the clear place that keeps most of the card over the stage and is nearest its middle. The
+ * card always stays inside the window. When no place is clear the middle of the stage is
+ * returned.
+ * @param {object} input
+ * @param {number} input.w card width
+ * @param {number} input.h card height
+ * @param {number} input.vw window width
+ * @param {number} input.vh window height
+ * @param {{left: number, top: number, right: number, bottom: number}} input.stage
+ * @param {{left: number, top: number, right: number, bottom: number}[]} input.avoid
+ * @param {number} [input.margin] room left around each rectangle
+ * @returns {{left: number, top: number, clear: boolean}}
+ */
+export function placeClear({ w, h, vw, vh, stage, avoid, margin = 6 }) {
+  const edge = 8;
+  const step = 8;
+  const maxLeft = Math.max(edge, vw - w - edge);
+  const maxTop = Math.max(edge, vh - h - edge);
+  const within = (value, max) => Math.max(edge, Math.min(value, max));
+  const middle = {
+    left: within(stage.left + (stage.right - stage.left - w) / 2, maxLeft),
+    top: within(stage.top + (stage.bottom - stage.top - h) / 2, maxTop),
+  };
+  const hits = (left, top) => avoid.some((r) => r.left - margin < left + w && r.right + margin > left && r.top - margin < top + h && r.bottom + margin > top);
+  if (!hits(middle.left, middle.top)) return { ...middle, clear: true };
+  const range = (max) => {
+    const values = [];
+    for (let v = edge; v < max; v += step) values.push(v);
+    values.push(max);
+    return values;
+  };
+  let best = null;
+  for (const top of range(maxTop)) {
+    for (const left of range(maxLeft)) {
+      if (hits(left, top)) continue;
+      const overW = Math.max(0, Math.min(left + w, stage.right) - Math.max(left, stage.left));
+      const overH = Math.max(0, Math.min(top + h, stage.bottom) - Math.max(top, stage.top));
+      // Every pixel of the card that leaves the stage costs more than moving it a little.
+      const cost = w * h - overW * overH + 20 * Math.hypot(left - middle.left, top - middle.top);
+      if (!best || cost < best.cost) best = { left, top, cost };
+    }
+  }
+  return best ? { left: best.left, top: best.top, clear: true } : { ...middle, clear: false };
 }
 
 /**

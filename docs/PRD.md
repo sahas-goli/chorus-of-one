@@ -25,6 +25,7 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 
 ### 4.2 Takes and beats
 - The player rehearses roles in order. During take k, roles 1 to k-1 replay their recorded scripts and the player controls role k. Roles after k are not on stage yet.
+- A role that already has a take can be recorded again on its own (section 4.4, "Amending one take"). In that take every other recorded role replays, the later ones included, and the role being recorded is the live one.
 - A script is a list of exactly `beats` actions. An action is one of `U`, `D`, `L`, `R` or `W` (wait).
 - Each take starts from the scene's initial layout.
 - On each beat, every on-stage actor acts once, in role order (role 1 first). This order is the tie-break for everything.
@@ -35,12 +36,21 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 - An actor moving into a crate pushes it one tile if the tile behind the crate is free for a crate (floor, plate, mark or open door; no wall, closed door, crate or actor). Otherwise the actor stays put.
 - A door of colour c is open during a beat if, at the start of that beat, any plate of colour c has an actor or crate on it. Doors are evaluated once per beat, before anyone moves.
 - If a door would close while an actor or crate is in its doorway, it stays open until the tile is empty.
+- So a later role can step onto a tile, or into a doorway whose door is closing, on the beat an earlier role steps off it, and an earlier role can never follow a later one in that way. The scene that first needs this (a2s4) says so in its hint.
 - A replaying role that tries to move and stays put has **flubbed**. It does not stop or desync: it carries on with the next action in its script from wherever it is. The live role bumping into something is not a flub.
 
 ### 4.4 Curtain
 - The take ends after the last beat. The player may also press "hold" to fill the rest of the take with waits.
 - The scene is **solved** if, at curtain, every mark has an actor on it and every role declared by the scene has been recorded (the last role may be the live one).
 - If roles remain, the next take begins. The player may retake the current role, step back one beat, or go back to the previous role. Going back clears that role's take (and the take in progress) so that it can be recorded again; the interface says so, and undo straight afterwards brings both back.
+- **Amending one take.** Once a later role exists (recorded, or being played), the player may pick any earlier role that is not on tape and record just that role again. All the other recorded roles keep their scripts and replay around it, including the roles that come after it. The simulation is deterministic, so this is one script being replaced and the scene run again from the start. Details:
+  - The roles on stage are the ones that have a script. A role that has no take yet stays in the wings, and a take of it that was under way is set aside (undo straight after picking brings it back).
+  - When the amended take ends and a role is still without a take, play returns to that role at its first beat, behind the usual card. When every role has a script, the curtain falls as it does after the last role: the scene is solved, or it is a failed curtain (section 4.7) and it counts as one.
+  - The role's earlier take is kept until the new one is finished. Undo at the first beat of the amended take calls it off and the earlier take stays. Undo at the first beat of the role that follows leads back into the amended take, one beat from its end.
+  - The "scene isn't working yet" card offers "Re-record Role X" for every other role that has a take. Picking one there keeps the take that has just ended.
+  - Tapes cannot be amended. "Previous role" is refused while a role is being amended.
+  - A rehearsal that is interrupted in the middle of an amended take is saved and restored as such.
+  - Moves, flubs and ribbons are counted from the final scripts, played as opening night plays them (every role replaying, the last one live), so they do not depend on which role was recorded last. A step that only bumped in the amended take is a flub there if it is still blocked.
 
 ### 4.5 Tapes (Act III)
 - A scene may declare `given`: scripts for its first roles that are already "on tape". They replay like any earlier take, but the player cannot re-record them. The player starts at the first role without a tape.
@@ -50,6 +60,7 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 - Solved: the full scene replays as "opening night" with all roles at once, then applause.
 - Scenes the player records alone offer two optional ribbons: **Clean** (no flubs in the final run) and **Brisk** (total moves across all roles at or under the scene's par).
 - A **move** is any action other than a wait, whether or not it gets anywhere: walking into a wall is a move. That is what the solver minimises to find par, so it is what the play screen counts, under the label "Moves". Waits are free.
+- The play screen names a scene's par only after the scene has been solved once. In a scene with no beat to spare the number gives the plan away (sixth review, W02). The result card names the par in its summary and in the Brisk ribbon's note.
 - Scenes with tapes can only be solved by making a tape flub. They replace Clean with **Improv**, awarded for solving, and say so.
 - A scene has a par, and so a Brisk ribbon, only where par can be missed without throwing a move away. In a tape scene the tapes fix the timing, so that means some other solved ending must cost more moves than the best one. Eight of the ten tape scenes have no such ending: they have `par: null`, show no par and offer Improv alone. Two keep both ribbons: a3s8 (endings of 20 and 24 moves) and the finale (23 to 29).
 
@@ -57,7 +68,7 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 A player who cannot solve a scene must still be able to see the rest of the game.
 - Every scene has a **nudge**: one true sentence or two that point at the key idea (which role goes first, what the plate is for) without giving the key presses. Every scene also has a second, stronger nudge. Both are checked against the stored solution by the test suite.
 - A **failed curtain** is a curtain that falls on a finished take with the scene not solved and no role left to record (the "scene isn't working yet" card). Curtains between takes do not count, and neither does returning to an old position with undo.
-- After the **2nd** failed curtain in a scene the card offers "Need a nudge?". From then on a small button and the N key show the nudge at any time; asking again shows the stronger one. A nudge that has been asked for stays on screen in place of the hint.
+- After the **2nd** failed curtain in a scene the card offers "Need a nudge?". From then on a small button and the N key show the nudge at any time; asking again shows the stronger one. A nudge that has been asked for stays on screen in place of the hint until the player hides it (a "Hide" button on the nudge, or X) or solves the scene. A hidden nudge comes back when it is asked for again, without using up the stronger one. A scene that is already solved, or is being rehearsed again, opens without its nudges; they can still be asked for once two curtains have failed.
 - After the **4th** failed curtain the card also offers "Skip scene". Skipping opens the next scene and goes to it. The skipped scene is **not** marked solved: the scene list shows it as skipped, it earns no ribbons, and "Continue" returns to it once nothing newer is left. Solving it later clears the mark. Skipping the last scene returns to the scene list; the finale is only for a solved last scene.
 - The count of failed curtains, the nudges already shown and the skipped scenes are saved with the rest of the progress.
 
@@ -71,12 +82,12 @@ A player who cannot solve a scene must still be able to see the rest of the game
 
 ## 6. Interface
 - Title screen, scene select (with ribbons and skipped scenes), play screen, opening-night replay, curtain-call finale, credits.
-- Play screen: the stage, a beat track showing the current beat and each recorded role's script, the role list, and buttons for undo, hold, retake, previous role and menu.
-- Keyboard: arrows or WASD move, Space waits, Z or Backspace undoes one beat, R retakes, P goes back a role, H holds to curtain, Enter continues, N asks for a nudge once one is on offer, Esc opens the menu, M mutes.
+- Play screen: the stage, a beat track showing the current beat and each recorded role's script, the role list, and buttons for undo, hold, retake, previous role and menu. In the role list, a role that can be amended (section 4.4) is a button.
+- Keyboard: arrows or WASD move, Space waits, Z or Backspace undoes one beat, R retakes, 1 to 4 record Role A to D again and keep the other takes, P goes back a role, H holds to curtain, Enter continues, N asks for a nudge once one is on offer and X hides it, Esc opens the menu, M mutes.
 - Touch: swipe on the stage to move, tap the stage to wait, on-screen buttons for the rest. Hints, cards and toasts name gestures and buttons instead of keys when the player is using touch.
-- The "scene isn't working yet" card is docked below the stage (beside it on a landscape phone), never over it, so the player can see where everybody stopped. Its default button is Undo: Enter steps back one beat and never clears a take.
+- The "scene isn't working yet" card is docked below the stage (beside it on a landscape phone), never over it, so the player can see where everybody stopped. Its default button is Undo: Enter steps back one beat and never clears a take. Its other buttons are Retake and one "Re-record Role X" for each other role that has a take. On a phone, six buttons (three roles to record, a nudge and Skip scene) take two rows.
 - Keys typed past the last beat of a take cannot become the first beats of the next role. The between-takes card stays on screen until the player lifts it, and nothing is played while it is in view. Nothing touches the card before it is on screen. Once it is up, Enter, Space or a tap lift it at once; a step (arrows, WASD) lifts it once it has been up for about a third of a second, unless the step is part of a burst of presses that began earlier. The press that lifts the card is never played, and a press less than 0.1 s after it is dropped with it; a press 0.12 s after it is played. A held key (auto-repeat) never lifts a card. A scene's first card behaves the same way: any game key or a tap lifts it and is not played. Both cards read "Press Enter or Space to begin" ("Tap to begin" on touch). Acts II and III open with a title card (the act's number, name and one line) before the first card of their first scene; it waits in the same way and is shown once per visit to the page. Any key skips the opening-night replay.
-- The first opening-night replay runs at about 300 ms a beat (a little faster for scenes of more than 20 beats, so that the replay stays under about six seconds), and the final pose is held for a second before the result card appears. Where the stage stands beside the HUD and the side column has room, the result card is placed in that column and not over the stage. With reduced motion the actors move from tile to tile without a glide, at the same pace. "Replay" on the card shows it again.
+- The first opening-night replay runs at about 300 ms a beat (a little faster for scenes of more than 20 beats, so that the replay stays under about six seconds), and the final pose is held for a second before the result card appears. Where the stage stands beside the HUD and the side column has room, the result card is placed in that column and not over the stage. Anywhere else it is placed where it covers none of the actors in their final pose; on a phone that can mean lying partly over the beat track. With reduced motion the actors move from tile to tile without a glide, at the same pace. "Replay" on the card shows it again.
 - In landscape windows up to 859 px high (most laptops), and in taller windows at least 1.4 times as wide as they are high (1280x900, 1440x900, 1920x1080), the stage stands beside the HUD and takes the full height; other windows put the stage above the HUD. The two status lines above the beat track wrap only at their " · " separators. Where a whole edge of a map is bare wall, part of that edge may be hidden behind the curtains so that the tiles in use are drawn larger.
 - The drawn tape paths follow the takes as they stand: once a tape has been blocked its path is redrawn from what it now does (the live role is assumed to stay where it is), with a "!" where it is blocked and its undisturbed route kept as a faint line.
 - Finishing the last scene leads to a short curtain call: the four roles walk on from the wings and bow twice to synthesized applause, with a line giving the ribbons won out of those on offer (and any scenes still unsolved), then the credits. It can be skipped at any moment, and with reduced motion it is a single still picture. It is drawn in code like everything else.
@@ -121,7 +132,9 @@ verifySolution(level, scripts) -> { solved, flubs, steps }
 // session.js  (what the UI drives; no browser APIs)
 createSession(level) -> Session
 // Session methods: act(action), undo(), hold(), retake(), previousRole(), nextTake(),
-// and read-only: liveRole, beat, state, recorded (scripts), status ('playing'|'curtain'|'solved'), ribbons
+// amend(role), canAmend(role), cancelAmend()   (section 4.4; added after the sixth review)
+// and read-only: liveRole, amending, beat, state, recorded (scripts), scripts, status ('playing'|'curtain'|'solved'), ribbons
+// runTake(level, scripts, live?) takes the live role as an optional third argument for an amended take
 ```
 
 ## 10. Changes after the independent review (2026-12-22)
@@ -160,3 +173,10 @@ createSession(level) -> Session
 - The side layout is also used in taller landscape windows of 7:5 or wider, so a larger window never draws a smaller map (section 6, finding V01). The status lines wrap only at their separators (V02).
 - No key that lifts a card is played, on a scene's first card as on the card between takes (V03). The dead time after the card between takes is lifted is cut from 0.4 s to 0.1 s (V04). Both cards name Enter and Space (V06).
 - The Scenes page opens at the top (V07). Acts II and III open with a title card (V08).
+
+## 15. Changes after the sixth review (2026-12-22)
+- Amending one take: any earlier role that is not on tape can be recorded again while every other take is kept and replays, from the role list (click, tap or keys 1 to 4) and from the "scene isn't working yet" card (section 4.4, finding W01). New session methods in section 9. No scene, solution or par changed.
+- The play screen names the par only once the scene has been solved (section 4.6, W02).
+- A nudge can be hidden, and a solved or re-rehearsed scene opens without the nudges asked for earlier (section 4.7, W07). The nudges of a2s7 allow for its second par solution (W03), and no nudge calls a role "lower-numbered" or "higher-numbered" (W06).
+- The rule about who can follow whom through a closing door is stated in section 4.3 and in the hint of a2s4; a replaying role that walks into a shut door is named on screen with the door (W09).
+- The result card is placed clear of the actors (section 6, W08). The live region is updated on every beat and on undo (W10). Phone Scenes page: the mute button scrolls with the page, act headings and scene numbers stay on one line (W11).

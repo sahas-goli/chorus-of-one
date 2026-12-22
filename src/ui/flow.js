@@ -7,11 +7,16 @@
  * Phases: idle → intro → play → (interlude → play)* → stuck | solved-intro → opening →
  * result, plus `preview` (watching the tapes alone), which returns to play.
  *
+ * Roles are recorded in order, but a role that has a take can be picked and recorded again
+ * while all the others replay around it (`amend`, PRD 4.4). The session does the work; this
+ * file decides when it is allowed, what the cards say and what Undo brings back.
+ *
  * It also keeps count of the curtains that fell on a scene that was not working, which is
  * what decides when a nudge and "Skip scene" are offered (PRD 4.7).
  */
 import { createSession, replayFrames } from '../core/session.js';
-import { WAIT, countSteps, initialState, runTake, step } from '../core/sim.js';
+import { WAIT, countSteps, initialState, isDoorOpen, runTake, step } from '../core/sim.js';
+import { isDoor, tileAt } from '../core/level.js';
 import { MOVES, NUDGE_AFTER, helpOffer, runSummary } from './model.js';
 import { DOOR_STYLES, roleStyle } from './theme.js';
 
@@ -23,6 +28,15 @@ const REHEARSE = ['undo', 'retake', 'prev'];
 const STEPS = ['U', 'D', 'L', 'R'];
 /** Commands that lift a card and do nothing else, whatever the card. */
 const LIFTS = ['continue', 'hold', 'tapes'];
+/** "amend0" to "amend3": re-record that role and keep the others. */
+const AMEND = /^amend([0-3])$/;
+
+/** A session's scripts in the shape createSession restores (and storage saves). */
+function snapshotOf(session) {
+  const snapshot = { recorded: session.recorded, live: session.live };
+  if (session.amending !== null) snapshot.amend = session.amending;
+  return snapshot;
+}
 
 /**
  * After a between-takes card is lifted, a press that follows the lifting press (or another
@@ -110,14 +124,17 @@ export function tapePaths(level) {
  * @param {object} level
  * @param {string[]} [recorded] full scripts of the recorded roles, tapes first
  * @param {string} [live] the live role's actions so far
+ * @param {number|null} [amend] the role being re-recorded, whose place in `recorded` the
+ *   live script takes; null when the live role is the first one without a script
  * @returns {{role: number, stops: {x: number, y: number, beat: number}[],
  *   flubs: {x: number, y: number, beat: number}[], solo: object[]|null}[]}
  */
-export function tapeRoutes(level, recorded = level.given, live = '') {
+export function tapeRoutes(level, recorded = level.given, live = '', amend = null) {
   const taped = level.given.length;
   if (!taped) return [];
   const scripts = recorded.slice(0, level.roles);
-  if (scripts.length < level.roles) scripts.push(live.padEnd(level.beats, WAIT));
+  if (amend !== null) scripts[amend] = live.padEnd(level.beats, WAIT);
+  else if (scripts.length < level.roles) scripts.push(live.padEnd(level.beats, WAIT));
   const { states, events } = runTake(level, scripts);
   const solo = tapePaths(level);
   return solo.map(({ role, stops: alone }) => {
@@ -175,10 +192,18 @@ export class PlayFlow {
    *   not keys
    * @param {{label: string, name: string, line: string}} [options.actCard] the title card
    *   of the act this scene opens, shown before the scene's first card
+   * @param {() => boolean} [options.showPar] whether the status line may name the par: only
+   *   once the scene has been solved, because in a scene with no beat to spare the number
+   *   gives the plan away (sixth review, W02)
+   * @param {boolean} [options.nudgesOpen] whether nudges asked for on an earlier visit are
+   *   on screen from the start. False for a scene that is already solved or is being
+   *   rehearsed again: there they come back only when asked for (W07)
    */
-  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null, nudges = [], help = null, isTouch = () => false, actCard = null }) {
-    Object.assign(this, { level, host, clock, isReduced, isLast, label, nudges, isTouch, actCard });
+  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null, nudges = [], help = null, isTouch = () => false, actCard = null, showPar = () => true, nudgesOpen = true }) {
+    Object.assign(this, { level, host, clock, isReduced, isLast, label, nudges, isTouch, actCard, showPar });
     this.help = { fails: help?.fails ?? 0, shown: Math.min(help?.shown ?? 0, nudges.length) };
+    // A nudge that was asked for stays on screen until the player hides it or solves the scene.
+    this.nudgeOpen = Boolean(nudgesOpen) && this.help.shown > 0;
     this.cardAt = null;
     this.routes = { key: null, paths: [] };
     this.session = createSession(level);
@@ -186,7 +211,7 @@ export class PlayFlow {
     if (saved) {
       try {
         const restored = createSession(level, saved);
-        if (restored.liveRole > restored.locked || restored.beat > 0) {
+        if (restored.liveRole > restored.locked || restored.beat > 0 || restored.amending !== null) {
           this.session = restored;
           this.restored = true;
         }
@@ -200,6 +225,8 @@ export class PlayFlow {
     this.replay = null;
     this.preview = null;
     this.discarded = null;
+    // After an amended take, Undo at the first beat of the role that follows goes back into it.
+    this.back = null;
     this.paused = false;
     this.run = null;
     this.cardUp = false;
@@ -367,8 +394,12 @@ export class PlayFlow {
     if (this.session.status !== 'playing') yield* this.endOfTakeSequence([]);
   }
 
-  /** What the clapper card says for the role that is now live. */
-  takeCard(first) {
+  /**
+   * What the clapper card says for the role that is now live.
+   * @param {boolean} first the scene's first card
+   * @param {number|null} [amended] the role whose amended take has just been recorded
+   */
+  takeCard(first, amended = null) {
     const { session, level } = this;
     const role = session.liveRole;
     const taped = session.locked;
@@ -376,7 +407,10 @@ export class PlayFlow {
     const notes = [];
     let direction = '';
     if (first) direction = level.direction;
-    if (first && taped > 0) {
+    if (!first && amended !== null) {
+      // Back from re-recording an earlier role: say that it is kept, and whose turn it is.
+      notes.push(`Role ${roleStyle(amended).letter}'s new take is in. ${role - taped > 1 || taped > 0 ? 'Every take so far replays' : 'It replays'} beside you.`);
+    } else if (first && taped > 0) {
       notes.push(`Role${many ? 's' : ''} ${listLetters(taped)} ${many ? 'are' : 'is'} already on tape. You can't re-record ${many ? 'them' : 'it'}, but you can get in ${many ? 'their' : 'its'} way.`);
       notes.push(`Once the curtain is up, Watch tapes${this.control(' (T)', '')} plays ${many ? 'them' : 'it'} alone; the floor lines show where ${many ? 'they go' : 'it goes'}.`);
     } else if (!first && taped > 0) {
@@ -402,8 +436,8 @@ export class PlayFlow {
   /* -------------------------------------------------------- commands */
 
   /**
-   * @param {string} command U, D, L, R, W, undo, retake, prev, hold, continue, tapes, nudge
-   *   or tap
+   * @param {string} command U, D, L, R, W, undo, retake, prev, hold, continue, tapes, nudge,
+   *   hide-nudge, amend0 to amend3 or tap
    * @param {string} [source] 'keyboard', 'touch', 'mouse' or 'pointer'
    * @param {boolean} [repeat] the press is the auto-repeat of a held key
    */
@@ -417,6 +451,15 @@ export class PlayFlow {
     }
     if (command === 'nudge') {
       this.nudge();
+      return;
+    }
+    if (command === 'hide-nudge') {
+      this.hideNudge();
+      return;
+    }
+    const pick = AMEND.exec(command);
+    if (pick) {
+      this.amend(Number(pick[1]));
       return;
     }
     const isMove = MOVES.includes(command);
@@ -484,7 +527,9 @@ export class PlayFlow {
   cardAction(action) {
     if (this.phase === 'idle' || this.paused) return;
     if (REHEARSE.includes(action)) this.rehearse(action);
+    else if (AMEND.test(action)) this.amend(Number(AMEND.exec(action)[1]));
     else if (action === 'nudge') this.nudge();
+    else if (action === 'hide-nudge') this.hideNudge();
     else if (action === 'skip') {
       if (this.offer().skip) this.host.exit('skip');
     } else if (action === 'replay' && this.session.status === 'solved') this.begin(this.openingSequence(true));
@@ -498,9 +543,11 @@ export class PlayFlow {
     this.guarding = false;
     this.lastPressAt = this.clock.now();
     this.discarded = null;
+    this.back = null;
     this.host.move(session.state, events, this.tweenMs);
     this.playEvents(events, session.liveRole, action);
-    this.describeBeat(events);
+    this.noteShutDoor(events, session.states[session.beat - 1]);
+    this.describeBeat(events, session.states[session.beat - 1]);
     this.host.progress();
     this.host.sync();
     if (session.status !== 'playing') this.begin(this.endOfTakeSequence([], true));
@@ -512,6 +559,7 @@ export class PlayFlow {
     const from = session.beat;
     session.hold();
     this.discarded = null;
+    this.back = null;
     const { states, events } = session;
     const frames = [];
     for (let beat = from; beat < session.beat; beat += 1) {
@@ -528,9 +576,14 @@ export class PlayFlow {
     return helpOffer(this.help.fails, this.nudges.length, this.help.shown);
   }
 
-  /** The nudges the player has asked for so far. */
+  /** The nudges on screen: the ones the player has asked for, unless they are hidden. */
   shownNudges() {
-    return this.nudges.slice(0, this.help.shown);
+    return this.nudgeOpen ? this.nudges.slice(0, this.help.shown) : [];
+  }
+
+  /** True when a nudge has been asked for and is now out of sight. */
+  nudgeHidden() {
+    return !this.nudgeOpen && this.help.shown > 0 && this.offer().nudge;
   }
 
   /**
@@ -543,12 +596,25 @@ export class PlayFlow {
       this.refuse(this.nudges.length ? `A nudge is offered after ${NUDGE_AFTER} curtains that don't work` : '');
       return;
     }
-    if (offer.more) {
+    // A hidden nudge comes back as it was; only a nudge in view is followed by the next one.
+    if (this.nudgeHidden()) this.nudgeOpen = true;
+    else if (offer.more) {
       this.help.shown += 1;
       this.host.help({ ...this.help });
     }
+    this.nudgeOpen = true;
     this.host.sound('ui');
     this.host.announce(`Nudge: ${this.nudges[this.help.shown - 1]}`);
+    if (this.phase === 'stuck') this.host.card('stuck', this.stuckCard());
+    this.host.sync();
+  }
+
+  /** Takes the nudge off the screen. It can be asked for again; the count is kept. */
+  hideNudge() {
+    if (!this.nudgeOpen) return;
+    this.nudgeOpen = false;
+    this.host.sound('ui');
+    this.host.announce('Nudge hidden.');
     if (this.phase === 'stuck') this.host.card('stuck', this.stuckCard());
     this.host.sync();
   }
@@ -569,12 +635,18 @@ export class PlayFlow {
     }
     const before = this.session;
     const base = before.locked;
-    const snapshot = { recorded: before.recorded, live: before.live };
+    const snapshot = snapshotOf(before);
+    const amending = before.amending;
     let next = before;
     let crossed = false;
     let toast = '';
     let restoredTake = false;
     if (op === 'prev') {
+      if (amending !== null) {
+        // Previous role clears takes; while one role is being re-recorded that would be a muddle.
+        this.refuse(`Finish Role ${roleStyle(amending).letter}'s take first, or ${this.control('Z at its first beat', 'Undo at its first beat')} to keep the old one`);
+        return;
+      }
       if (before.liveRole <= base) {
         this.refuse(base ? `Role${base > 1 ? 's' : ''} ${listLetters(base)} ${base > 1 ? 'are' : 'is'} on tape` : '');
         return;
@@ -601,6 +673,23 @@ export class PlayFlow {
       // After Prev role it is the earlier role's take that comes back (with the beats of the
       // role that was being played): name that one.
       toast = crossed ? `Role ${roleStyle(before.liveRole).letter}'s take is back` : 'Take restored';
+      // Undo straight after picking a role to re-record puts everything back as it was.
+      if (amending !== null && next.amending !== amending) {
+        crossed = true;
+        toast = `Role ${roleStyle(amending).letter} keeps its earlier take`;
+      }
+    } else if (amending !== null && before.beat === 0) {
+      // Undo at the first beat of an amended take calls it off: the earlier take stays.
+      before.cancelAmend();
+      crossed = true;
+      this.discarded = null;
+      toast = `Role ${roleStyle(amending).letter} keeps its earlier take`;
+    } else if (this.back && before.beat === 0 && before.liveRole === this.back.role) {
+      // Undo straight after an amended take was recorded: back to its last beat.
+      next = createSession(this.level, this.back);
+      crossed = true;
+      this.discarded = null;
+      toast = `Back to Role ${roleStyle(next.liveRole).letter}`;
     } else if (before.beat === 0 && before.liveRole > base) {
       // Undo across the take boundary: back to the last beat of the previous role.
       const recorded = before.recorded;
@@ -618,6 +707,53 @@ export class PlayFlow {
       this.discarded = null;
     }
 
+    this.back = null;
+    this.settle(next, { glide: op === 'undo' && !crossed && !restoredTake, sound: op === 'undo' ? 'undo' : 'clapper', toast });
+  }
+
+  /**
+   * Re-records one role and keeps every other take (PRD 4.4). Allowed while rehearsing, on
+   * the between-takes card and on the "not working yet" card, for any role that has a take
+   * and is not on tape. Undo straight afterwards puts everything back as it was.
+   * @param {number} role 0-based
+   */
+  amend(role) {
+    if (this.phase === 'preview') {
+      this.skip();
+      return;
+    }
+    if (this.phase === 'intro') {
+      // Like every other key, a number on the first card only lifts it.
+      this.release();
+      return;
+    }
+    if (!['play', 'interlude', 'stuck'].includes(this.phase) || role >= this.level.roles) return;
+    const session = this.session;
+    const letter = roleStyle(role).letter;
+    if (role < session.locked) {
+      this.refuse(`Role ${letter} is on tape and cannot be re-recorded`);
+      return;
+    }
+    if (role === session.liveRole) {
+      this.refuse(`You are playing Role ${letter}: ${this.control('R', 'Retake')} runs its take again`);
+      return;
+    }
+    if (!session.canAmend(role)) {
+      this.refuse(`Role ${letter} has no take yet`);
+      return;
+    }
+    const snapshot = snapshotOf(session);
+    session.amend(role);
+    this.discarded = { ...snapshot, role };
+    this.back = null;
+    this.settle(session, { sound: 'clapper', toast: `Re-recording Role ${letter} · the other takes are kept · ${this.control('Z', 'Undo')} now puts the old take back` });
+  }
+
+  /**
+   * Puts a session on stage after a rehearsal command: whatever was running stops, cards
+   * come down and play goes on from where the session stands.
+   */
+  settle(next, { glide = false, sound, toast = '' }) {
     this.stop();
     this.cardUp = false;
     this.guarding = false;
@@ -629,11 +765,13 @@ export class PlayFlow {
     this.playhead = null;
     this.host.celebrate(false);
     this.phase = 'play';
-    if (op === 'undo' && !crossed && !restoredTake) this.host.move(next.state, [], this.reduced ? 0 : 90);
+    if (glide) this.host.move(next.state, [], this.reduced ? 0 : 90);
     else this.host.snap(next.state);
     this.host.curtain(1, this.reduced ? 120 : 320);
-    this.host.sound(op === 'undo' ? 'undo' : 'clapper');
+    this.host.sound(sound);
     if (toast) this.host.toast(toast);
+    // A plain step back has no toast: say where the take now stands (W10).
+    else if (next.status === 'playing') this.host.announce(`Back to beat ${next.beat + 1} of ${this.level.beats}.`);
     this.host.progress();
     this.host.sync();
     if (next.status !== 'playing') this.begin(this.endOfTakeSequence([]));
@@ -660,13 +798,18 @@ export class PlayFlow {
       this.help.fails += 1;
       this.host.help({ ...this.help });
     }
-    if (status === 'solved') this.host.solved(session.ribbons, session.steps);
+    if (status === 'solved') {
+      // A solved scene needs no nudge: it goes out of sight and comes back only if asked for.
+      this.nudgeOpen = false;
+      this.host.solved(session.ribbons, session.steps);
+    }
     this.host.sync();
 
     for (const frame of frames) {
       if (this.run.skipping) break;
       this.host.move(frame.state, frame.events, this.tweenMs);
       this.playEvents(frame.events, session.liveRole, 'W');
+      this.noteShutDoor(frame.events, session.states[frame.beat - 1]);
       this.playhead = frame.beat;
       this.host.sync();
       yield frame.events.length ? 150 : 50;
@@ -680,11 +823,16 @@ export class PlayFlow {
 
     if (this.phase === 'interlude') {
       yield* this.curtainTo(0, 240);
+      // After an amended take the new script goes into its role's place and play returns to
+      // the first role without a take. Undo there leads back to the amended take's last beat.
+      const amended = session.amending;
+      const before = snapshotOf(session);
       session.nextTake();
+      this.back = amended === null ? null : { ...before, live: before.live.slice(0, -1), role: session.liveRole };
       this.host.snap(session.state);
       this.host.progress();
       this.host.sync();
-      const card = this.takeCard(false);
+      const card = this.takeCard(false, amended);
       this.host.card('take', card);
       this.cardUp = true;
       this.cardAt = this.clock.now();
@@ -716,19 +864,31 @@ export class PlayFlow {
     const why = empty === 0
       ? 'Every role has to be recorded.'
       : `${empty === 1 ? 'One mark is' : `${empty} marks are`} still empty at the curtain.`;
-    const canPrev = session.liveRole > session.locked;
     const offer = this.offer();
     const nudges = this.shownNudges();
-    let advice = `${this.control('Z', 'Undo')} steps back a beat; ${this.control('R', 'Retake')} runs the take again.`;
-    if (offer.nudge && !nudges.length) advice = `Step back a beat, run the take again, or ask for a nudge${this.control(' (N)', '')}.`;
+    const hidden = this.nudgeHidden();
+    // Every other role with a take can be recorded again on its own; the rest are kept.
+    const amend = [];
+    for (let role = session.locked; role < level.roles; role += 1) {
+      if (session.canAmend(role)) amend.push({ role, letter: roleStyle(role).letter });
+    }
+    const live = roleStyle(session.liveRole).letter;
+    let advice = `${this.control('Z', 'Undo')} steps back a beat; ${this.control('R', 'Retake')} runs ${amend.length ? `Role ${live}'s` : 'the'} take again.`;
+    if (amend.length) advice += ' Or re-record one other role: the rest are kept.';
+    if (offer.nudge && !nudges.length && !hidden) {
+      advice = amend.length
+        ? `Step back a beat, run Role ${live}'s take again, re-record one other role, or ask for a nudge${this.control(' (N)', '')}.`
+        : `Step back a beat, run the take again, or ask for a nudge${this.control(' (N)', '')}.`;
+    }
     return {
       why,
       advice,
-      canPrev,
-      prevLetter: canPrev ? roleStyle(session.liveRole - 1).letter : '',
+      liveLetter: live,
+      amend,
       nudges,
       // The button reads "Need a nudge?" first and "Another nudge" while one is left.
-      nudgeButton: offer.more ? (nudges.length ? 'Another nudge' : 'Need a nudge?') : '',
+      // "Show the nudge" brings back one that was hidden.
+      nudgeButton: hidden ? 'Show the nudge' : offer.more ? (nudges.length ? 'Another nudge' : 'Need a nudge?') : '',
       canSkip: offer.skip,
       skipButton: offer.skip ? 'Skip scene' : '',
       last: this.isLast,
@@ -743,7 +903,8 @@ export class PlayFlow {
    */
   *openingSequence(again) {
     const session = this.session;
-    const scripts = [...session.recorded, session.live];
+    // The scripts in role order, whichever role was recorded last.
+    const scripts = session.scripts;
     const replay = replayFrames(this.level, scripts);
     const beats = replay.events.length;
     this.phase = 'solved-intro';
@@ -873,17 +1034,46 @@ export class PlayFlow {
     if (action === 'W' && events.length === 0) this.host.sound('wait');
   }
 
-  describeBeat(events) {
+  /**
+   * The colour of the shut door a role walked into on this beat, or null. A door is shut for
+   * the whole beat when nothing held it open at the beat's start (PRD 4.3).
+   * @param {object} event a flub or bump event
+   * @param {object} before the state the beat started from
+   */
+  shutDoor(event, before) {
+    if (!before || !event.to) return null;
+    const [x, y] = event.to;
+    const tile = tileAt(this.level, x, y);
+    return isDoor(tile) && !isDoorOpen(this.level, before, x, y) ? tile.toLowerCase() : null;
+  }
+
+  /**
+   * A replaying role that walks into a shut door is the flub players do not see coming, so
+   * it gets a line of its own on screen (sixth review, W09).
+   */
+  noteShutDoor(events, before) {
+    for (const event of events) {
+      const colour = event.type === 'flub' ? this.shutDoor(event, before) : null;
+      if (colour) {
+        this.host.toast(`Role ${roleStyle(event.role).letter} flubbed: the ${DOOR_STYLES[colour].name} door was shut`);
+        return;
+      }
+    }
+  }
+
+  describeBeat(events, before = null) {
     const parts = [];
     for (const event of events) {
-      if (event.type === 'flub') parts.push(`Role ${roleStyle(event.role).letter} flubbed.`);
-      else if (event.type === 'bump') parts.push('Blocked.');
+      if (event.type === 'flub') {
+        const colour = this.shutDoor(event, before);
+        parts.push(colour ? `Role ${roleStyle(event.role).letter} flubbed: the ${DOOR_STYLES[colour].name} door was shut.` : `Role ${roleStyle(event.role).letter} flubbed.`);
+      } else if (event.type === 'bump') parts.push('Blocked.');
       else if (event.type === 'door') parts.push(`The ${DOOR_STYLES[event.colour].name} door ${event.open ? 'opens' : 'closes'}.`);
     }
+    // Every beat is announced, a plain wait included, so the spoken beat never falls behind
+    // the one on screen (W10).
     const session = this.session;
-    if (session.status === 'playing' && (parts.length || session.beat % 4 === 0 || session.beat === this.level.beats - 1)) {
-      parts.push(`Beat ${session.beat + 1} of ${this.level.beats}.`);
-    }
+    if (session.status === 'playing') parts.push(`Beat ${session.beat + 1} of ${this.level.beats}.`);
     if (parts.length) this.host.announce(parts.join(' '));
   }
 
@@ -906,12 +1096,12 @@ export class PlayFlow {
    */
   paths() {
     if (this.mode === 'opening' || !this.session.locked) return [];
-    const { recorded, live } = this.session;
-    const key = this.mode === 'preview' ? 'solo' : `${recorded.join(',')}/${live}`;
+    const { recorded, live, amending } = this.session;
+    const key = this.mode === 'preview' ? 'solo' : `${recorded.join(',')}/${live}/${amending ?? ''}`;
     if (this.routes.key !== key) {
       const paths = this.mode === 'preview'
         ? tapePaths(this.level).map((path) => ({ ...path, flubs: [], solo: null }))
-        : tapeRoutes(this.level, recorded, live);
+        : tapeRoutes(this.level, recorded, live, amending);
       this.routes = { key, paths };
     }
     return this.routes.paths;
@@ -936,28 +1126,34 @@ export class PlayFlow {
       ? this.playhead ?? 0
       : Math.min((this.playhead ?? session.beat) + (session.status === 'playing' ? 1 : 0), level.beats);
     const base = tapeSteps(level);
+    const amending = session.amending;
+    const mayAmend = !opening && !preview && ['play', 'interlude', 'stuck'].includes(this.phase);
     return {
       opening,
       preview,
       track,
       taped,
+      // The role being re-recorded beside the others, or null; and which roles may be picked.
+      amending,
+      amendable: Array.from({ length: level.roles }, (_, role) => mayAmend && session.canAmend(role)),
       role: session.liveRole,
       takeNo: session.liveRole - taped + 1,
       takeTotal: level.roles - taped,
       beat: shownBeat,
       beats: level.beats,
       steps: (opening ? this.replay.steps : session.steps) - base,
-      par: playerPar(level),
+      // The par is named only once the scene has been solved (W02).
+      par: this.showPar() ? playerPar(level) : null,
       flubs: opening ? this.replay.flubs : preview ? 0 : session.flubs,
-      canUndo: this.phase !== 'intro' && !(this.phase === 'play' && session.beat === 0 && session.liveRole === taped && !this.discarded),
+      canUndo: this.phase !== 'intro' && !(this.phase === 'play' && session.beat === 0 && session.liveRole === taped && amending === null && !this.discarded),
       canRetake: this.phase !== 'intro' && this.phase !== 'preview',
-      canPrev: session.liveRole > taped,
+      canPrev: session.liveRole > taped && amending === null,
       canHold: playing,
       canWait: playing,
       canTapes: taped > 0 && (this.phase === 'play' || this.phase === 'preview'),
       marksCovered: level.marks.filter(([x, y]) => session.state.actors.some((a) => a.x === x && a.y === y)).length,
-      prevLetter: session.liveRole > taped ? roleStyle(session.liveRole - 1).letter : '',
-      help: { ...this.offer(), fails: this.help.fails, nudges: this.shownNudges() },
+      prevLetter: session.liveRole > taped && amending === null ? roleStyle(session.liveRole - 1).letter : '',
+      help: { ...this.offer(), fails: this.help.fails, nudges: this.shownNudges(), hidden: this.nudgeHidden() },
     };
   }
 
@@ -965,8 +1161,8 @@ export class PlayFlow {
   progress() {
     const session = this.session;
     if (session.status === 'solved') return null;
-    if (session.liveRole === session.locked && session.beat === 0) return null;
-    return { recorded: session.recorded, live: session.live };
+    if (session.amending === null && session.liveRole === session.locked && session.beat === 0) return null;
+    return snapshotOf(session);
   }
 
   summary() {
@@ -975,6 +1171,8 @@ export class PlayFlow {
       phase: this.phase,
       mode: this.mode,
       liveRole: session.liveRole,
+      // The role being re-recorded beside the others, or null.
+      amending: session.amending,
       given: session.locked,
       beat: session.beat,
       status: session.status,
@@ -1003,6 +1201,7 @@ export class PlayFlow {
     this.preview = null;
     this.playhead = null;
     this.discarded = null;
+    this.back = null;
     const base = this.session.locked;
     scripts.forEach((script, role) => {
       if (role < base) return;

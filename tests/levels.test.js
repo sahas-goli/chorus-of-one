@@ -568,6 +568,34 @@ describe('nudges (PRD 4.7)', () => {
     assert.ok(s.end(1)[0] > s.end(2)[0], 'The Rival, first in, takes the far mark');
   });
 
+  test('W03: a2s7 has a second par solution (the crate in the last doorway, The Lead on the plate), and the nudges allow for it', () => {
+    const s = run('a2s7');
+    // The sixth review's solution: The Rival goes in early and The Lead holds the plate.
+    const other = ['LWWWLLWWLWWWLL', 'WWWWWWRRWWWRRW', 'LLDDWUURRRRRRR'];
+    const result = verifySolution(s.level, other);
+    assert.deepEqual(result, { solved: true, flubs: 0, steps: s.def.par });
+    const { states } = runTake(s.level, other);
+    const b = s.plate('b');
+    const foolIn = states.findIndex((state) => state.actors[2].x === s.door('b')[0] && state.actors[2].y === s.door('b')[1]);
+    assert.deepEqual([states[foolIn - 1].actors[0].x, states[foolIn - 1].actors[0].y], b, 'The Lead, not the crate, holds the plate as The Fool steps in');
+    assert.match(s.def.nudge, /the crate, or its pusher/);
+    assert.match(s.def.nudge2, /^One way: /);
+  });
+
+  test('W06: no text the player reads calls a role lower-numbered or higher-numbered', () => {
+    for (const def of LEVELS) {
+      for (const key of ['direction', 'hint', 'hintTouch', 'nudge', 'nudge2']) {
+        if (def[key] !== undefined) assert.doesNotMatch(def[key], /numbered|ascending/, `${def.id} ${key}`);
+      }
+    }
+  });
+
+  test('W09: the scene that teaches coat-tails says that the order of the roles decides who can follow whom', () => {
+    const { def } = scene('a2s4');
+    assert.match(def.hint, /A later role can step .* as an earlier role steps off it\. Never the other way round\./);
+    assert.ok(LEVELS.indexOf(def) < LEVELS.findIndex((d) => d.id === 'a2s8'));
+  });
+
   test('a2s8: two pushers bring the crate to the doorway, The Fool lets The Lead out, and they go through in order', () => {
     const s = run('a2s8');
     const pushes = s.events.flat().filter((e) => e.type === 'push');

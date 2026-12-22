@@ -7,7 +7,7 @@ import { StageAnimator, clamp, lerp, progress } from './anim.js';
 import { StageRenderer, drawAvatar } from './render.js';
 import { attachStagePointer } from './input.js';
 import { PlayFlow, listLetters } from './flow.js';
-import { actCardFor, beatTrackModel, escapeHtml, hintFor, nudgesOf, sceneLabel, statusLine } from './model.js';
+import { actCardFor, beatTrackModel, escapeHtml, hintFor, nudgesOf, placeClear, sceneLabel, statusLine } from './model.js';
 import { roleStyle } from './theme.js';
 import { ICONS, rosette } from './icons.js';
 
@@ -28,6 +28,7 @@ export class PlayScreen {
    *   curtains and nudges shown in a scene so far
    * @param {(index: number, help: {fails: number, shown: number}) => void} deps.onHelp
    * @param {(index: number) => void} deps.onSkip the player skipped the scene
+   * @param {(index: number) => boolean} deps.isSolved the scene has been solved before
    * @param {(where: 'scenes'|'finale') => void} deps.onExit
    * @param {(text: string) => void} deps.announce
    */
@@ -87,6 +88,11 @@ export class PlayScreen {
     };
     this.overlay.addEventListener('click', onCardClick);
     this.dock.addEventListener('click', onCardClick);
+    // The nudge line carries its own "Hide" button.
+    $('hints').addEventListener('click', (event) => {
+      const button = event.target instanceof Element ? event.target.closest('[data-act="hide-nudge"]') : null;
+      if (button) this.command('hide-nudge', event.detail > 0 ? 'pointer' : 'keyboard');
+    });
     const direction = $('scene-direction');
     direction.addEventListener('click', () => {
       const open = direction.getAttribute('aria-expanded') !== 'true';
@@ -147,7 +153,12 @@ export class PlayScreen {
     let actCard = act && !saved ? actCardFor(this.levels, index) : null;
     if (actCard && this.actsShown.has(actCard.label)) actCard = null;
     if (actCard) this.actsShown.add(actCard.label);
+    // A scene that is already solved, or is being rehearsed again, opens without the nudges
+    // asked for earlier; they come back when asked for.
+    const solvedBefore = this.isSolved(index);
     this.flow = new PlayFlow({
+      showPar: () => this.isSolved(index),
+      nudgesOpen: !fresh && !solvedBefore,
       level: this.level,
       host: this,
       clock: this.clock,
@@ -372,6 +383,15 @@ export class PlayScreen {
         card.style.left = `${track.left + (track.width - w) / 2}px`;
         return;
       }
+      if (card.classList.contains('card-result')) {
+        // Otherwise it goes where it covers nobody: the actors on their marks are the
+        // picture the player worked for (sixth review, W08). On a phone that can mean
+        // lying partly over the beat track below the stage.
+        const spot = placeClear({ w, h, vw, vh, stage, avoid: this.actorRects() });
+        card.style.top = `${spot.top}px`;
+        card.style.left = `${spot.left}px`;
+        return;
+      }
       const anchor = card.classList.contains('card-stuck') ? stage.bottom - h - stage.height * 0.03 : stage.top + (stage.height - h) / 2;
       card.style.top = `${Math.max(8, Math.min(anchor, vh - h - 8))}px`;
       card.style.left = `${Math.max(8, Math.min(stage.left + (stage.width - w) / 2, vw - w - 8))}px`;
@@ -431,7 +451,7 @@ export class PlayScreen {
 
   stuckCardHtml(info) {
     const nudge = info.nudges.length
-      ? `<p class="stuck-nudge"><b>Nudge${info.nudges.length > 1 ? ` ${info.nudges.length}` : ''}</b> ${escapeHtml(info.nudges[info.nudges.length - 1])}</p>`
+      ? `<p class="stuck-nudge"><b>Nudge${info.nudges.length > 1 ? ` ${info.nudges.length}` : ''}</b> <span class="nudge-text">${escapeHtml(info.nudges[info.nudges.length - 1])}</span> ${this.hideNudgeHtml()}</p>`
       : '';
     // Each button has a full label and a short one for narrow screens; the accessible name
     // is always the full one.
@@ -445,12 +465,19 @@ export class PlayScreen {
         </div>
         <div class="card-buttons">
           ${button('undo', 'Undo a beat', 'Undo', 'Step back one beat', ' btn-primary')}
-          ${button('retake', 'Retake', 'Retake', 'Clear this take and run it again')}
-          ${info.canPrev ? button('prev', `Re-record Role ${info.prevLetter}`, `Re-record ${info.prevLetter}`, `Go back a role: clears Role ${info.prevLetter}'s take so that you can record it again`) : ''}
-          ${info.nudgeButton ? button('nudge', info.nudgeButton, info.nudges.length ? 'Nudge 2' : 'Nudge?', 'Show a pointer for this scene', ' btn-help') : ''}
+          ${info.amend.length
+    ? button('retake', `Retake Role ${info.liveLetter}`, 'Retake', `Clear Role ${info.liveLetter}'s take and run it again`)
+    : button('retake', 'Retake', 'Retake', 'Clear this take and run it again')}
+          ${info.amend.map(({ role, letter }) => button(`amend${role}`, `Re-record Role ${letter}`, `Redo ${letter}`, `Record Role ${letter} again (${role + 1}). Every other take is kept and replays around you`)).join('')}
+          ${info.nudgeButton ? button('nudge', info.nudgeButton, info.nudges.length ? 'Nudge 2' : info.nudgeButton === 'Show the nudge' ? 'Nudge' : 'Nudge?', 'Show a pointer for this scene', ' btn-help') : ''}
           ${info.canSkip ? button('skip', info.skipButton, 'Skip', 'Open the next scene and leave this one unsolved', ' btn-help') : ''}
         </div>
       </div>`;
+  }
+
+  /** The small button at the end of a nudge that takes it off the screen. */
+  hideNudgeHtml() {
+    return `<button class="nudge-hide" type="button" data-act="hide-nudge" aria-label="Hide the nudge" title="Hide the nudge (X). ${this.inputKind === 'touch' ? 'The nudge button' : 'N'} shows it again.">Hide<kbd>X</kbd></button>`;
   }
 
   resultCardHtml(info) {
@@ -513,6 +540,21 @@ export class PlayScreen {
       const isTape = role < taped;
       if (isTape) row.dataset.taped = 'true';
       head.insertAdjacentHTML('beforeend', `<span class="role-letter">${style.letter}</span>${isTape ? `<span class="tape-badge" title="On tape: locked">${ICONS.tape}</span>` : ''}<span class="role-name">${escapeHtml(style.name)}</span><span class="role-state"></span>`);
+      if (!isTape) {
+        // A role that has a take can be picked here to record it again; the others are kept.
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'role-pick';
+        pick.hidden = true;
+        pick.dataset.role = String(role);
+        pick.setAttribute('aria-label', `Re-record Role ${style.letter} and keep the other takes`);
+        pick.title = `Re-record Role ${style.letter} (${role + 1}): the other takes are kept and replay around you`;
+        pick.addEventListener('click', (event) => {
+          if (event.detail > 0) pick.blur();
+          this.command(`amend${role}`, event.detail > 0 ? 'pointer' : 'keyboard');
+        });
+        head.append(pick);
+      }
       row.append(head);
       const cells = [];
       for (let beat = 0; beat < level.beats; beat += 1) {
@@ -540,11 +582,16 @@ export class PlayScreen {
     const nudgeLine = $('nudge-line');
     const showNudge = Boolean(nudge) && calm;
     nudgeLine.hidden = !showNudge;
-    nudgeLine.innerHTML = showNudge ? `<b>Nudge${help.nudges.length > 1 ? ` ${help.nudges.length}` : ''}</b> ${escapeHtml(nudge)}` : '';
+    const nudgeHtml = showNudge ? `<b>Nudge${help.nudges.length > 1 ? ` ${help.nudges.length}` : ''}</b> <span class="nudge-text">${escapeHtml(nudge)}</span> ${this.hideNudgeHtml()}` : '';
+    if (nudgeLine.dataset.html !== nudgeHtml) {
+      // Rebuilt only when it changes, so the Hide button keeps the focus between beats.
+      nudgeLine.dataset.html = nudgeHtml;
+      nudgeLine.innerHTML = nudgeHtml;
+    }
     const nudgeButton = $('btn-nudge');
-    const showButton = help.nudge && help.more && calm;
+    const showButton = help.nudge && (help.more || help.hidden) && calm;
     nudgeButton.hidden = !showButton;
-    nudgeButton.querySelector('.nudge-label').textContent = help.nudges.length ? 'Another nudge' : 'Need a nudge?';
+    nudgeButton.querySelector('.nudge-label').textContent = help.hidden ? 'Show the nudge' : help.nudges.length ? 'Another nudge' : 'Need a nudge?';
     const hintLine = $('hint-line');
     const showHint = Boolean(def.hint) && hint !== level.direction && calm && !showNudge;
     hintLine.textContent = showHint ? hint : '';
@@ -569,8 +616,12 @@ export class PlayScreen {
     beatTrackModel(hud.track).forEach((row, r) => {
       const rowEl = this.trackRows[r];
       rowEl.dataset.status = row.status;
-      const stateText = hud.opening ? 'on stage' : row.status === 'live' ? 'you' : row.status === 'recorded' ? (r < hud.taped ? 'on tape' : 'replaying') : 'in the wings';
+      const canPick = Boolean(hud.amendable[r]);
+      const stateText = hud.opening ? 'on stage' : row.status === 'live' ? (hud.amending === r ? 'you, again' : 'you') : row.status === 'recorded' ? (r < hud.taped ? 'on tape' : canPick ? `replaying · re-record${this.inputKind === 'touch' ? '' : ` (${r + 1})`}` : 'replaying') : 'in the wings';
       rowEl.querySelector('.role-state').textContent = stateText;
+      const pick = rowEl.querySelector('.role-pick');
+      if (pick) pick.hidden = !canPick;
+      rowEl.toggleAttribute('data-pick', canPick);
       row.cells.forEach((cell, b) => {
         const el = this.trackCells[r][b];
         const cls = `cell k-${cell.kind}${cell.played ? ' played' : ''}${cell.now ? ' now' : ''}`;
@@ -591,6 +642,7 @@ export class PlayScreen {
     let status;
     if (hud.opening) status = ['<b>Opening night</b>', 'the full cast'];
     else if (hud.preview) status = [`<b>Watching the tape${hud.taped > 1 ? 's' : ''}</b>`, `Role${hud.taped > 1 ? 's' : ''} ${listLetters(hud.taped)} alone`];
+    else if (hud.amending !== null) status = [`<b>Re-recording</b> Role ${style.letter}<span class="role-long">, ${escapeHtml(style.name)}</span>`, 'the other takes replay'];
     else status = [`<b>Take ${hud.takeNo}</b> of ${hud.takeTotal}${tapeText}`, `Role ${style.letter}<span class="role-long">, ${escapeHtml(style.name)}</span>`];
     $('take-status').innerHTML = statusLine(status);
     // Par counts every move that is tried, a bump into a wall included, and so does this.
@@ -605,8 +657,9 @@ export class PlayScreen {
     $('btn-retake').disabled = !hud.canRetake;
     $('btn-prev').disabled = !hud.canPrev;
     const prevTitle = hud.canPrev
-      ? `Back to Role ${hud.prevLetter} (P): clears its take so you can record it again. Undo straight after brings it back.`
-      : hud.taped ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P): there is no earlier role yet';
+      ? `Back to Role ${hud.prevLetter} (P): clears its take and the one in hand so you can record them again. Undo straight after brings them back. To change one role and keep the rest, pick it in the role list.`
+      : hud.amending !== null ? 'Previous role (P): finish this take first, or undo at its first beat to keep the old one'
+        : hud.taped ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P): there is no earlier role yet';
     $('btn-prev').title = prevTitle;
     // The button says on its face what it costs, since a touch screen shows no tooltip.
     $('prev-sub').hidden = !hud.canPrev;
@@ -668,6 +721,24 @@ export class PlayScreen {
       routes: this.flow ? this.flow.paths().map((path) => ({ stops: path.stops.length, flubs: path.flubs.length, changed: path.solo !== null, end: path.stops.at(-1) })) : [],
       ...(this.flow ? this.flow.summary() : { phase: 'idle' }),
     };
+  }
+
+  /**
+   * Where each actor on stage is drawn, as rectangles in window coordinates (head to foot,
+   * one tile wide). The result card is placed clear of them; the browser test reads them too.
+   * @returns {{left: number, top: number, right: number, bottom: number}[]}
+   */
+  actorRects() {
+    const state = this.animator.state;
+    if (!state) return [];
+    const box = this.canvas.getBoundingClientRect();
+    const { gx, gy, T } = this.renderer;
+    return state.actors.map((a) => ({
+      left: box.left + gx + a.x * T,
+      top: box.top + gy + (a.y - 0.35) * T,
+      right: box.left + gx + (a.x + 1) * T,
+      bottom: box.top + gy + (a.y + 1) * T,
+    }));
   }
 
   solveWith(scripts) {

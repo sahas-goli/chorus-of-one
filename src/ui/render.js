@@ -1073,7 +1073,9 @@ export class StageRenderer {
     for (const [x, y] of level.marks) this.drawMark(ctx, x, y, occupied.has(`${x},${y}`), time, reduced);
     if (view.paths?.length) this.drawPaths(ctx, view.paths);
     if (mode === 'play') {
-      for (let role = liveRole + 1; role < level.roles; role += 1) {
+      // Roles that are not on stage yet. (While an earlier role is being re-recorded the
+      // later ones are on stage, so this is not simply every role after the live one.)
+      for (let role = Math.max(liveRole + 1, state.actors.length); role < level.roles; role += 1) {
         const [x, y] = level.entrances[role];
         this.drawWingMarker(ctx, x, y, role);
       }

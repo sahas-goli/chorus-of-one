@@ -101,6 +101,20 @@ test('recordSolve keeps the best ribbons and fewest steps without mutating', () 
   assert.equal(recordSolve(start, 't', null).solved.t.steps, null);
 });
 
+test('W01: a rehearsal that stopped while one role was being re-recorded keeps that role', () => {
+  const progress = { recorded: ['WWW', 'RRW', 'LLW'], live: 'R', amend: 0 };
+  const save = setProgress(defaultSave(), 'a', progress);
+  assert.deepEqual(save.progress, { id: 'a', ...progress });
+  assert.notEqual(save.progress.recorded, progress.recorded);
+  assert.deepEqual(parseSave(serialiseSave(save), ['a']).progress, save.progress);
+  // Anything that is not a role number is dropped, and so the take reads as an ordinary one.
+  for (const bad of [-1, 1.5, '0', null, {}]) {
+    const raw = JSON.stringify({ version: 2, progress: { id: 'a', recorded: ['WWW'], live: '', amend: bad } });
+    assert.deepEqual(parseSave(raw, ['a']).progress, { id: 'a', recorded: ['WWW'], live: '' });
+  }
+  assert.deepEqual(setProgress(save, 'a', { recorded: ['WWW'], live: '', amend: null }).progress, { id: 'a', recorded: ['WWW'], live: '' });
+});
+
 test('progressSummary counts scenes and ribbons', () => {
   let save = defaultSave();
   save = recordSolve(save, 'a', { clean: true, brisk: true }, 3);

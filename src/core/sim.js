@@ -188,18 +188,23 @@ function checkScripts(level, scripts) {
 }
 
 /**
- * Runs a take in which the last script belongs to the live role and the others replay.
+ * Runs a take in which one script belongs to the live role and the others replay. The live
+ * role is the last one unless `live` says otherwise: an earlier role is live while it is
+ * being re-recorded beside the later ones (PRD 4.4, "amend"). Roles still act in role order.
  * The take runs for as many beats as the live script has, so a partial live script gives
  * the take so far. A replaying script that is too short waits once it runs out.
  * @param {Level} level
- * @param {string[]} scripts scripts for roles 0..k; role k is live
+ * @param {string[]} scripts scripts for roles 0..k, all of them on stage
+ * @param {number} [live] the live role, 0..k; defaults to k
  * @returns {{states: State[], events: Event[][], flubs: number}} states[i] is the state
  *   after i beats (states[0] is the initial layout); events[i] belongs to beat i
  */
-export function runTake(level, scripts) {
+export function runTake(level, scripts, live = Array.isArray(scripts) ? scripts.length - 1 : 0) {
   checkScripts(level, scripts);
-  const live = scripts.length - 1;
-  const states = [initialState(level, live)];
+  if (!Number.isInteger(live) || live < 0 || live >= scripts.length) {
+    throw new Error(`live must be 0..${scripts.length - 1}, got ${live}`);
+  }
+  const states = [initialState(level, scripts.length - 1)];
   const events = [];
   for (let beat = 0; beat < scripts[live].length; beat += 1) {
     const actions = scripts.map((script) => script[beat] ?? WAIT);

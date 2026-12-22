@@ -10,7 +10,7 @@
 ## sim.js
 - `initialState(level, liveRole)`
 - `step(level, state, actions, liveRole = lastActor) -> {state, events}`
-- `runTake(level, scripts) -> {states, events, flubs}` (the last script is live and may be partial)
+- `runTake(level, scripts, live = scripts.length - 1) -> {states, events, flubs}` (the live script may be partial; it is the last one unless `live` names an earlier role, which is how an amended take is run: every role in `scripts` is on stage and they still act in role order)
 - `isSolved(level, state, rolesOnStage)`, `verifySolution(level, scripts) -> {solved, flubs, steps}`
 - `isDoorOpen(level, state, x, y)`, `totalFlubs(state)`, `countSteps(scripts)`, `ACTIONS`, `WAIT`
 - Events:
@@ -19,11 +19,16 @@
   - `{type:'door', colour, open}`
 
 ## session.js
-- `createSession(level, saved?: {recorded?, live?})`. The session starts from `level.given`: the taped roles are recorded and the first role without a tape is live. A restored `saved.recorded` must begin with the scene's taped scripts, or it throws.
+- `createSession(level, saved?: {recorded?, live?, amend?})`. The session starts from `level.given`: the taped roles are recorded and the first role without a tape is live. A restored `saved.recorded` must begin with the scene's taped scripts, or it throws. `saved.amend` is the role being re-recorded when the rehearsal stopped in an amended take; it must be a recorded role that is not on tape, and `saved.recorded` may then hold a script for every role.
 - The session owns the tape lock: `previousRole()` returns false once only taped roles come before the live one, so a tape can never be discarded or re-recorded. `retake()` and `undo()` only ever touch the live take.
 - `act(a) -> Event[]|null`, `undo() -> bool`, `hold() -> Event[][]`, `retake()`, `previousRole() -> bool`, `nextTake() -> bool`
-- Getters: `level, locked` (number of taped roles)`, liveRole, beat, state, states, events, lastEvents, recorded, live, status, canAdvance, flubs, steps, ribbons`
-- `ribbons` is `{clean, brisk}` or `{improv: true, brisk}`, null until solved.
+- Amending one take (PRD 4.4): `canAmend(role) -> bool`, `amend(role) -> bool`, `cancelAmend() -> bool`.
+  - `amend(role)` makes a recorded role live again at beat 0. Every other recorded role replays, the later ones too. A take in hand that has reached its curtain is kept as that role's script; an unfinished take of a role that had no script is set aside; an unfinished amendment is dropped.
+  - While a role is being amended, `recorded` still holds its earlier take at that role's index, `scripts` gives every script as it stands with the live one in its role's place, `liveRole` and `amending` are that role, and `previousRole()` returns false.
+  - At the curtain of an amended take: if a role still has no script, `canAdvance` is true and `nextTake()` puts the new script in place and makes that role live at beat 0. If every role has a script the status is `solved` or `curtain` as after the last role.
+  - `cancelAmend()` keeps the earlier take and goes back to the first role with no script (beat 0), or to the curtain of the last role when every role has one.
+- Getters: `level, locked` (number of taped roles)`, liveRole, amending` (a role, or null)`, beat, state, states, events, lastEvents, recorded, live, scripts, status, canAdvance, flubs, steps, ribbons`
+- `ribbons` is `{clean, brisk}` or `{improv: true, brisk}`, null until solved. It is judged on `scripts` run as opening night runs them (every role replaying, the last one live), so it is the same whichever role was recorded last. `flubs` is the count in the take as it was played, where the live role's blocked moves are bumps.
 - `computeRibbons(level, flubs, steps)`
 - `replayFrames(level, scripts) -> {states, events, flubs, steps, solved, ribbons}`
 

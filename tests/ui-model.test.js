@@ -4,7 +4,7 @@ import { parseLevel } from '../src/core/level.js';
 import { createSession, replayFrames } from '../src/core/session.js';
 import {
   ACTS, NUDGE_AFTER, SKIP_AFTER, actCardFor, beatTrackModel, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, helpOffer, hintFor,
-  keyToCommand, nextSceneIndex, nudgesOf, pickAttractScene, resumeIndex, roman, runSummary, sceneLabel, statusLine, swipeDirection, unlockedFlags,
+  keyToCommand, nextSceneIndex, nudgesOf, pickAttractScene, placeClear, resumeIndex, roman, runSummary, sceneLabel, statusLine, swipeDirection, unlockedFlags,
 } from '../src/ui/model.js';
 
 test('keyToCommand maps the keys of PRD section 6', () => {
@@ -26,6 +26,45 @@ test('keyToCommand maps the keys of PRD section 6', () => {
   assert.equal(keyToCommand('g'), 'paths');
   assert.equal(keyToCommand('q'), null);
   assert.equal(keyToCommand(undefined), null);
+});
+
+test('W01 and W07: 1 to 4 pick a role to re-record, X hides the nudge', () => {
+  assert.deepEqual(['1', '2', '3', '4'].map((key) => keyToCommand(key)), ['amend0', 'amend1', 'amend2', 'amend3']);
+  assert.equal(keyToCommand('1', 'Digit1'), 'amend0');
+  assert.equal(keyToCommand('3', 'Numpad3'), 'amend2');
+  assert.equal(keyToCommand('5'), null);
+  assert.equal(keyToCommand('0'), null);
+  assert.equal(keyToCommand('x'), 'hide-nudge');
+  assert.equal(keyToCommand('X', 'KeyX'), 'hide-nudge');
+});
+
+test('W08: placeClear keeps a card off the actors, on the stage when it can and inside the window always', () => {
+  const stage = { left: 0, top: 0, right: 800, bottom: 600 };
+  const base = { w: 400, h: 200, vw: 1200, vh: 600, stage };
+  const hits = (spot, r, w = 400, h = 200) => r.left < spot.left + w && r.right > spot.left && r.top < spot.top + h && r.bottom > spot.top;
+  // Nobody in the way: the middle of the stage.
+  assert.deepEqual(placeClear({ ...base, avoid: [] }), { left: 200, top: 200, clear: true });
+  const corner = [{ left: 20, top: 20, right: 80, bottom: 90 }];
+  assert.deepEqual(placeClear({ ...base, avoid: corner }), { left: 200, top: 200, clear: true });
+  // An actor in the middle: the card moves, stays on the stage and covers nobody.
+  const middle = [{ left: 380, top: 260, right: 440, bottom: 340 }];
+  const moved = placeClear({ ...base, avoid: middle });
+  assert.equal(moved.clear, true);
+  assert.equal(hits(moved, middle[0]), false);
+  assert.ok(moved.left >= 8 && moved.left + 400 <= 800 && moved.top >= 8 && moved.top + 200 <= 600 - 8, JSON.stringify(moved));
+  // Actors across the whole stage (a phone): the card leaves the stage rather than cover one.
+  const phone = { w: 370, h: 300, vw: 390, vh: 844, stage: { left: 8, top: 90, right: 382, bottom: 560 } };
+  const row = [0, 1, 2, 3].map((i) => ({ left: 30 + i * 80, top: 280, right: 90 + i * 80, bottom: 370 }));
+  const below = placeClear({ ...phone, avoid: row });
+  assert.equal(below.clear, true);
+  assert.ok(row.every((r) => !hits(below, r, 370, 300)));
+  assert.ok(below.top >= 370 && below.top + 300 <= 844 - 8, JSON.stringify(below));
+  assert.ok(below.top < 400, 'as near the stage as it can be');
+  // Nowhere is clear: the middle, and it says so.
+  const everywhere = [{ left: 0, top: 0, right: 1200, bottom: 600 }];
+  assert.deepEqual(placeClear({ ...base, avoid: everywhere }), { left: 200, top: 200, clear: false });
+  // A card larger than the window is still pinned to its edge.
+  assert.deepEqual(placeClear({ w: 500, h: 900, vw: 390, vh: 844, stage: phone.stage, avoid: [] }), { left: 8, top: 8, clear: true });
 });
 
 test('F31: letter keys follow the physical key, whatever the layout prints on it', () => {

@@ -16,7 +16,7 @@ const RENAMED_SINCE_V1 = Object.freeze({ a3s8: 'a3s10' });
 /**
  * @returns {{version: number,
  *   solved: Record<string, {clean: boolean, improv: boolean, brisk: boolean, steps: number|null}>,
- *   progress: {id: string, recorded: string[], live: string}|null,
+ *   progress: {id: string, recorded: string[], live: string, amend?: number}|null,
  *   skipped: Record<string, true>,
  *   help: Record<string, {fails: number, shown: number}>,
  *   settings: {muted: boolean, reducedMotion: boolean|null, unlockAll: boolean, seenControls: boolean}}}
@@ -40,7 +40,10 @@ const count = (value) => (Number.isInteger(value) && value > 0 ? Math.min(value,
 function readProgress(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || typeof raw.live !== 'string') return null;
   if (!Array.isArray(raw.recorded) || raw.recorded.some((script) => typeof script !== 'string')) return null;
-  return { id: raw.id, recorded: [...raw.recorded], live: raw.live };
+  const progress = { id: raw.id, recorded: [...raw.recorded], live: raw.live };
+  // The role being re-recorded beside the others, when the rehearsal stopped in such a take.
+  if (Number.isInteger(raw.amend) && raw.amend >= 0) progress.amend = raw.amend;
+  return progress;
 }
 
 /**
@@ -157,7 +160,10 @@ export function setHelp(save, id, help) {
  * @returns a new save object
  */
 export function setProgress(save, id, progress) {
-  return { ...save, progress: progress ? { id, recorded: [...progress.recorded], live: progress.live } : null };
+  if (!progress) return { ...save, progress: null };
+  const kept = { id, recorded: [...progress.recorded], live: progress.live };
+  if (Number.isInteger(progress.amend)) kept.amend = progress.amend;
+  return { ...save, progress: kept };
 }
 
 /**

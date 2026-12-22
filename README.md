@@ -27,8 +27,10 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 | Undo one beat | Z or Backspace | Undo button |
 | Hold until the curtain | H | Hold button |
 | Retake this role | R | Retake button |
+| Re-record one earlier role and keep every other take | 1 to 4 (Role A to D) | Tap the role in the role list, or "Re-record" on the card |
 | Go back a role (clears that role's take; undo restores it) | P | Prev role button |
 | Ask for a nudge (offered after two failed curtains) | N | Nudge button |
+| Hide a nudge | X | Hide button on the nudge |
 | Lift a card (an act's title, a scene's first card, the card between takes) | Enter or Space | Tap |
 | Continue from the result card | Enter | Next scene button |
 | Watch the tapes / show their paths | T / G | Buttons |
@@ -41,7 +43,8 @@ Settings include sound, reduced motion, reset progress and "unlock all scenes" (
 ## What is in the game
 - 24 scenes in three acts of 6, 8 and 10: Rehearsal (takes, marks, plates and doors), Props (crates, up to three door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record). The last two scenes of Props and the two before the finale of Tapes are the hard ones: three roles to record, and the first plan that comes to mind does not work.
 - Every scene ships with a solution that the test suite replays. Pars come from exhaustive search. See `docs/SCENES.md`.
-- Ribbons: Clean (nobody stumbled) or Improv for every scene, and Brisk (at or under par) where there is more than one way to finish. 40 ribbons in all.
+- Got one role wrong? Pick that role and record it again. Every other take is kept and replays around you, the later roles too, so a mistake in the first role does not cost the takes after it. The card that comes up when a scene is not working offers this for each role.
+- Ribbons: Clean (nobody stumbled) or Improv for every scene, and Brisk (at or under par) where there is more than one way to finish. 40 ribbons in all. A scene's par is shown once you have solved it.
 - If a scene won't come right, the game offers a nudge after two failed curtains, a stronger one after that, and a way to skip the scene after four.
 - A curtain call when the last scene is solved.
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.
@@ -64,7 +67,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Development plan | `docs/PLAN.md` |
 | Automated tests | `tests/` (unit and scene tests), `tests/e2e/smoke.mjs` (browser) |
 | Coverage report | `docs/coverage/` |
-| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md` (fourth and fifth reviews, each with the developer response), `docs/QA_RETEST_6.md` (sixth review: blind play of the four newest scenes; findings W01 to W11 are open except W04 and W12) |
+| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md` (fourth and fifth reviews, each with the developer response), `docs/QA_RETEST_6.md` (sixth review: blind play of the four newest scenes; the developer response to its findings W01 to W12 is section 10 of `docs/QA_REPORT.md`) |
 | Which agent did what | `docs/AGENT_LOG.md` |
 | Playable build | This folder is the build: open `index.html` through any static server |
 | Build and run instructions | This file |
