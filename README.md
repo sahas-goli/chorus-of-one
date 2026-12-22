@@ -61,7 +61,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Development plan | `docs/PLAN.md` |
 | Automated tests | `tests/` (unit and scene tests), `tests/e2e/smoke.mjs` (browser) |
 | Coverage report | `docs/coverage/` |
-| Independent AI QA findings | `docs/QA_REPORT.md` |
+| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` (fourth review, with the developer response) |
 | Which agent did what | `docs/AGENT_LOG.md` |
 | Playable build | This folder is the build: open `index.html` through any static server |
 | Build and run instructions | This file |

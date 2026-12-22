@@ -336,6 +336,23 @@ describe('nudges (PRD 4.7)', () => {
     }
   });
 
+  test('from Act II on the first nudge points at the idea and names no role; the second is the explicit one', () => {
+    const names = /\bThe (Lead|Rival|Fool|Queen)\b/;
+    for (const def of LEVELS.filter((d) => d.act > 1)) {
+      assert.doesNotMatch(def.nudge, names, `${def.id}: the first nudge says who does what`);
+      // Scenes with more than one role to record name the roles in the second nudge.
+      if (def.solution.length - (def.given?.length ?? 0) > 1) assert.match(def.nudge2, names, `${def.id}: the second nudge should say who does what`);
+    }
+  });
+
+  test('no em dashes in any text the player reads', () => {
+    for (const def of LEVELS) {
+      for (const key of ['title', 'direction', 'hint', 'hintTouch', 'nudge', 'nudge2']) {
+        if (def[key] !== undefined) assert.doesNotMatch(def[key], /\u2014/, `${def.id} ${key}`);
+      }
+    }
+  });
+
   test('a hint that names keys has a touch twin that does not', () => {
     const keys = /Arrow keys|WASD|\bSpace\b|\b[A-Z] (goes|holds|takes|waits|undoes)\b/;
     for (const def of LEVELS) {

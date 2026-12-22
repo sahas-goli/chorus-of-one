@@ -7,7 +7,7 @@ import { attachKeyboard } from './input.js';
 import { ICONS, rosette } from './icons.js';
 import { Attract } from './attract.js';
 import { ribbonKinds } from './flow.js';
-import { escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, roman, unlockedFlags } from './model.js';
+import { escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
 import { PlayScreen } from './play.js';
 import { FinaleRenderer, TitleRenderer, drawThumbnail } from './render.js';
 import { createStore, defaultSave, progressSummary, recordSkip, recordSolve, setHelp, setProgress } from './storage.js';
@@ -125,6 +125,9 @@ function boot({ defs, levels }) {
   if (!attract) $('attract').hidden = true;
   let lastTitleDraw = -Infinity;
 
+  /** The scene with a saved rehearsal, or -1. */
+  const rehearsing = () => resumeIndex(ids, save.progress, unlockedFlags(ids, save.solved, save.settings.unlockAll, save.skipped));
+
   function show(name, options = {}) {
     if (screen === 'play' && name !== 'play') play.leave();
     screen = name;
@@ -134,7 +137,8 @@ function boot({ defs, levels }) {
       attract?.restart();
       const done = ids.filter((id) => save.solved[id]).length;
       const begun = done > 0 || Object.keys(save.skipped).length > 0;
-      $('btn-play').textContent = !begun ? 'Play' : done === ids.length ? 'Play again' : 'Continue';
+      // A rehearsal in progress comes first, even when every scene is solved.
+      $('btn-play').textContent = rehearsing() >= 0 ? 'Continue' : !begun ? 'Play' : done === ids.length ? 'Play again' : 'Continue';
       $('btn-play').focus({ preventScroll: true });
     } else if (name === 'select') {
       buildSelect();
@@ -164,6 +168,7 @@ function boot({ defs, levels }) {
   function buildSelect() {
     const open = unlockedFlags(ids, save.solved, save.settings.unlockAll, save.skipped);
     const current = nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped);
+    const resume = rehearsing();
     const summary = progressSummary(save, levels);
     $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved${summary.skipped ? ` · ${summary.skipped} skipped` : ''} · ${summary.ribbons} of ${summary.ribbonTotal} ribbons`;
     const host = $('select-acts');
@@ -184,7 +189,8 @@ function boot({ defs, levels }) {
         const skipped = !entry && Boolean(save.skipped[level.id]);
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `scene-card${entry ? ' solved' : ''}${skipped ? ' skipped' : ''}${index === current && !entry ? ' current' : ''}`;
+        const inRehearsal = index === resume;
+        card.className = `scene-card${entry ? ' solved' : ''}${skipped ? ' skipped' : ''}${inRehearsal ? ' rehearsing' : ''}${(resume >= 0 ? inRehearsal : index === current && !entry) ? ' current' : ''}`;
         card.dataset.index = String(index);
         if (!open[index]) {
           card.disabled = true;
@@ -202,9 +208,9 @@ function boot({ defs, levels }) {
           const status = entry
             ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}${hasBrisk ? `, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}` : ''}.`
             : skipped ? 'Skipped, not solved yet.' : 'Not solved yet.';
-          card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${tapes ? `${tapes} of ${level.roles} roles on tape. ` : ''}${status}`);
+          card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${tapes ? `${tapes} of ${level.roles} roles on tape. ` : ''}${status}${inRehearsal ? ' A rehearsal is in progress.' : ''}`);
           card.innerHTML = `<canvas class="thumb" aria-hidden="true"></canvas>
-            <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}${skipped ? '<span class="skipped-tag" aria-hidden="true">Skipped</span>' : ''}</span>
+            <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}${skipped ? '<span class="skipped-tag" aria-hidden="true">Skipped</span>' : ''}${inRehearsal ? '<span class="skipped-tag rehearsing-tag" aria-hidden="true">In rehearsal</span>' : ''}</span>
             <span class="card-title">${escapeHtml(level.title)}</span>
             <span class="card-meta">${level.roles} role${level.roles === 1 ? '' : 's'}${tapes ? ` · <span class="tape-inline">${ICONS.tape}${tapes} on tape</span>` : ` · ${level.beats} beats`}</span>
             <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${hasBrisk ? rosette('brisk', briskEarned) : ''}</span>`;
@@ -226,7 +232,8 @@ function boot({ defs, levels }) {
 
   $('btn-play').addEventListener('click', () => {
     audio.play('ui');
-    show('play', { index: nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped) });
+    const resume = rehearsing();
+    show('play', { index: resume >= 0 ? resume : nextSceneIndex(ids, save.solved, save.settings.unlockAll, save.skipped) });
   });
   $('btn-scenes').addEventListener('click', () => {
     audio.play('ui');

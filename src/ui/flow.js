@@ -27,10 +27,16 @@ const GUARD_MS = 400;
 /**
  * Keys typed ahead must not leak into the next take: after a take's last beat, steps are
  * dropped until the next card has been on screen this long. After that a step is
- * deliberate: it lifts the card and is played. (Space, Enter and taps lift the card as soon
- * as it is up and are never played.)
+ * deliberate and lifts the card. No key that lifts the card is ever played: the card stays
+ * until the player lifts it, and play starts with the press after that. (Space, Enter and
+ * taps lift the card as soon as it is up.)
  */
 export const KEY_GUARD_MS = 350;
+/**
+ * Presses closer together than this are one burst (a key being mashed). A burst that began
+ * before the card was lifted neither lifts it nor reaches the new take, however long it runs.
+ */
+export const BURST_GAP_MS = 180;
 
 /** "A", "A and B", "A, B and C". */
 export function listLetters(count) {
@@ -40,14 +46,17 @@ export function listLetters(count) {
 }
 
 /**
- * How long a between-takes card holds the game: short, because the card stays on screen
- * (fading) after play has resumed, and it can be skipped.
+ * The pace of the first opening-night replay, in milliseconds a beat: slow enough to follow
+ * (300 ms), a little quicker for very long scenes so that the replay itself stays under
+ * about six seconds and the whole sequence, cards and curtains included, under about eight.
+ * "Replay" on the result card runs at REPLAY_PACE_MS whatever the length.
  */
-export function cardHoldMs(text, reduced = false) {
-  const words = String(text).trim().split(/\s+/).filter(Boolean).length;
-  const ms = Math.min(2600, Math.max(700, 340 + words * 60));
-  return Math.round(reduced ? ms * 0.6 : ms);
+export function openingPace(beats) {
+  return Math.round(Math.min(300, Math.max(180, 6000 / Math.max(1, beats))));
 }
+export const REPLAY_PACE_MS = 320;
+/** How long the final pose is left in view before the result card comes up. */
+export const POSE_MS = 1000;
 
 /**
  * The taped roles running with nobody else on stage: what "Watch tapes" plays and what the
@@ -186,6 +195,8 @@ export class PlayFlow {
     this.run = null;
     this.cardUp = false;
     this.guardUntil = -Infinity;
+    this.guarding = false;
+    this.lastPressAt = -Infinity;
   }
 
   get reduced() {
@@ -363,7 +374,8 @@ export class PlayFlow {
       title: level.title,
       direction,
       notes,
-      waits: first,
+      // Every take card waits for the player; only a scene's first card takes the whole screen.
+      waits: true,
     };
   }
 
@@ -388,8 +400,16 @@ export class PlayFlow {
     const tap = command === 'tap';
     switch (this.phase) {
       case 'play':
-        // Presses that arrive just after a skipped card belonged to the card, not the take.
-        if ((isMove || tap) && this.session.beat === 0 && this.clock.now() < this.guardUntil) break;
+        // Presses that arrive just after a card was lifted, or in the same burst of presses
+        // as the one that lifted it, belonged to the card, not the take.
+        if ((isMove || tap) && this.guarding) {
+          const now = this.clock.now();
+          if (this.session.beat === 0 && (now < this.guardUntil || now - this.lastPressAt < BURST_GAP_MS)) {
+            this.lastPressAt = now;
+            break;
+          }
+          this.guarding = false;
+        }
         if (isMove) this.act(command);
         else if (tap && source === 'touch') this.act('W');
         else if (command === 'hold') this.hold();
@@ -403,22 +423,27 @@ export class PlayFlow {
         if (playIt && this.phase === 'play') this.act(command);
         break;
       }
-      case 'interlude':
-        // Nothing touches the between-takes card before it is on screen, so keys typed past
-        // the end of a take never become the first beats of the next role. Once it is up,
-        // Enter, Space or a tap lift it and are not played (a wait would spend the spare
-        // beat), and stray presses just after are dropped. A step lifts it and is played,
-        // as on a scene's first card, but only once the card has been up for a moment:
-        // before that it was typed ahead.
+      case 'interlude': {
+        // The between-takes card stays until the player lifts it, and the press that lifts
+        // it is never played, so nothing can be recorded while the card is in view.
+        // Nothing touches the card before it is on screen, so keys typed past the end of a
+        // take never become the first beats of the next role. Once it is up, Enter, Space
+        // or a tap lift it at once. A step lifts it only when it is deliberate: the card
+        // has been up for a moment and the step is not part of a burst that began earlier.
+        if (!(isMove || tap || command === 'continue')) break;
+        const now = this.clock.now();
+        const burst = now - this.lastPressAt < BURST_GAP_MS;
+        this.lastPressAt = now;
         if (!this.cardUp) break;
-        if (tap || command === 'W' || command === 'continue') {
-          this.skip();
-          this.guardUntil = this.clock.now() + GUARD_MS;
-        } else if (STEPS.includes(command) && !this.typedAhead()) {
-          this.skip();
-          if (this.phase === 'play') this.act(command);
-        }
+        const step = STEPS.includes(command);
+        if (step && (this.typedAhead() || burst)) break;
+        // After Enter, Space or a tap, stray presses are dropped for a moment; after a
+        // step only the rest of its own burst is.
+        this.guarding = true;
+        this.guardUntil = step ? now : now + GUARD_MS;
+        this.release();
         break;
+      }
       case 'solved-intro':
       case 'opening':
       case 'preview':
@@ -451,6 +476,8 @@ export class PlayFlow {
     const session = this.session;
     const events = session.act(action);
     if (!events) return;
+    this.guarding = false;
+    this.lastPressAt = this.clock.now();
     this.discarded = null;
     this.host.move(session.state, events, this.tweenMs);
     this.playEvents(events, session.liveRole, action);
@@ -552,7 +579,9 @@ export class PlayFlow {
       crossed = next.liveRole !== before.liveRole;
       this.discarded = null;
       restoredTake = true;
-      toast = crossed ? `Role ${roleStyle(next.liveRole).letter} restored` : 'Take restored';
+      // After Prev role it is the earlier role's take that comes back (with the beats of the
+      // role that was being played): name that one.
+      toast = crossed ? `Role ${roleStyle(before.liveRole).letter}'s take is back` : 'Take restored';
     } else if (before.beat === 0 && before.liveRole > base) {
       // Undo across the take boundary: back to the last beat of the previous role.
       const recorded = before.recorded;
@@ -572,6 +601,7 @@ export class PlayFlow {
 
     this.stop();
     this.cardUp = false;
+    this.guarding = false;
     this.session = next;
     this.host.card(null);
     this.mode = 'play';
@@ -641,12 +671,12 @@ export class PlayFlow {
       this.cardAt = this.clock.now();
       this.host.sound('clapper');
       const style = roleStyle(session.liveRole);
-      this.host.announce(`Take ${card.takeNo} of ${card.takeTotal}. You are now Role ${style.letter}, ${style.name}. ${card.notes.join(' ')}`);
-      yield cardHoldMs(card.notes.join(' '), this.reduced);
+      this.host.announce(`Take ${card.takeNo} of ${card.takeTotal}. You are now Role ${style.letter}, ${style.name}. ${card.notes.join(' ')} ${this.isTouch() ? 'Tap' : 'Press Enter'} to begin the take.`);
+      // The card waits for the player. It is taken away whole before play resumes, so no
+      // press is ever recorded behind it.
+      yield HOLD;
       this.cardUp = false;
-      // Play resumes now; the card fades out by itself over the opening curtain.
-      if (this.run.skipping) this.host.card(null);
-      else this.host.fadeCard();
+      this.host.card(null);
       this.setPhase('play');
       this.host.sound('curtain');
       this.host.curtain(1, this.run.skipping ? 0 : this.reduced ? 120 : 320);
@@ -688,8 +718,9 @@ export class PlayFlow {
 
   /**
    * Opening night: the whole final run, every role solid, then the curtain call. The first
-   * showing is brisk (about three seconds to the result card, whatever the scene's length)
-   * and any key or tap skips straight to the card; "Replay" on the card runs it at leisure.
+   * showing runs at a pace that can be followed (see openingPace), holds the final pose for
+   * a second and then brings up the result card; any key or tap skips straight to the card,
+   * and "Replay" on the card runs it again.
    */
   *openingSequence(again) {
     const session = this.session;
@@ -716,7 +747,7 @@ export class PlayFlow {
     this.host.card(null);
     this.setPhase('opening');
     yield* this.curtainTo(1, again ? 560 : 260);
-    const pace = again ? 320 : Math.round(Math.min(260, Math.max(100, 1500 / beats)));
+    const pace = again ? REPLAY_PACE_MS : openingPace(beats);
     for (let beat = 0; beat < beats; beat += 1) {
       if (this.run.skipping) break;
       this.host.move(replay.states[beat + 1], replay.events[beat], this.reduced ? 0 : Math.min(170, pace - 20));
@@ -728,7 +759,8 @@ export class PlayFlow {
     this.host.snap(replay.states[replay.states.length - 1]);
     this.playhead = beats;
     this.host.sync();
-    yield 160;
+    // The final pose stays in view for a moment before the card covers part of it.
+    yield this.reduced ? POSE_MS * 0.6 : POSE_MS;
 
     this.setPhase('result');
     this.host.curtain(1, 0);
@@ -933,8 +965,10 @@ export class PlayFlow {
       paused: this.paused,
       fails: this.help.fails,
       nudgesShown: this.help.shown,
-      // False while a movement key would be dropped as typed ahead (or has no meaning).
-      acceptsMoves: this.phase === 'play' || this.phase === 'intro' || (this.phase === 'interlude' && this.cardUp && !this.typedAhead()),
+      // True while a between-takes card is up and waiting to be lifted.
+      cardUp: this.cardUp,
+      // True when a movement key would be played (a between-takes card has to be lifted first).
+      acceptsMoves: this.phase === 'play' || this.phase === 'intro',
     };
   }
 

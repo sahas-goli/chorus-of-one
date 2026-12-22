@@ -17,7 +17,7 @@ import { finaleLength, finaleMoment } from '../src/ui/model.js';
 import { attachKeyboard, attachStagePointer } from '../src/ui/input.js';
 import { ICONS, rosette } from '../src/ui/icons.js';
 import {
-  FinaleRenderer, StageRenderer, TitleRenderer, backingScale, drawActor, drawAvatar, drawSymbol, drawTapeBadge, drawThumbnail,
+  FinaleRenderer, MAX_TILE, StageRenderer, TitleRenderer, backingScale, drawActor, drawAvatar, drawSymbol, drawTapeBadge, drawThumbnail, fitTiles,
 } from '../src/ui/render.js';
 import { DOOR_STYLES, ROLE_STYLES, roleStyle } from '../src/ui/theme.js';
 
@@ -60,6 +60,42 @@ describe('stage renderer', () => {
     assert.equal(backingScale(4000, 3000, 2), 1, 'never below one device pixel per CSS pixel');
     assert.ok(backingScale(2560, 1440, 1, 0.5) < 1, 'unless a lower floor is allowed (the title backdrop)');
     assert.equal(backingScale(8000, 6000, 1, 0.5), 0.5);
+  });
+
+  test('R03: all-wall edges tuck out of the box, so the tiles in use are larger; an edge with an entrance does not', () => {
+    const walled = parseLevel({ id: 'w', beats: 4, map: ['#####', '#1.x#', '#####'] });
+    const plain = fitTiles(walled, 500, 300, 0);
+    assert.deepEqual(plain, { T: 100, w: 5, h: 3, left: 0, top: 0 });
+    const tucked = fitTiles(walled, 500, 300);
+    assert.ok(tucked.T > plain.T);
+    assert.ok(tucked.T * tucked.w <= 500 && tucked.T * tucked.h <= 300, 'what must be seen still fits');
+    assert.ok(tucked.left > 0 && tucked.left <= 0.6 && tucked.top > 0 && tucked.top <= 0.6, 'never much more than half a wall tile is hidden');
+    assert.equal(fitTiles(walled, 5000, 3000).T, MAX_TILE);
+    assert.equal(fitTiles(walled, 10, 10).T, 12);
+    // An entrance in the top row keeps that row whole.
+    const open = parseLevel({ id: 'o', beats: 4, map: ['##1##', '##.##', '##x##', '#####'] });
+    const fit = fitTiles(open, 400, 400);
+    assert.equal(fit.top, 0);
+    assert.ok(fit.h < 4 && fit.h > 3, 'only the bottom row is tucked');
+    for (const level of levels) {
+      for (const [w, h] of [[300, 400], [650, 620], [960, 300]]) {
+        const before = fitTiles(level, w, h, 0);
+        const after = fitTiles(level, w, h);
+        assert.ok(after.T >= before.T, `${level.id} is never drawn smaller`);
+        // Every tile that is not bare wall stays inside the box.
+        const x0 = (w - after.T * after.w) / 2 - after.T * after.left;
+        const y0 = (h - after.T * after.h) / 2 - after.T * after.top;
+        level.tiles.forEach((row, y) => row.forEach((tile, x) => {
+          if (tile === '#') return;
+          assert.ok(x0 + x * after.T >= -0.5 && x0 + (x + 1) * after.T <= w + 0.5 && y0 + y * after.T >= -0.5 && y0 + (y + 1) * after.T <= h + 0.5, `${level.id} tile ${x},${y} in a ${w}x${h} box`);
+        }));
+      }
+    }
+    const renderer = new StageRenderer(stubCanvas(374, 539));
+    renderer.resize();
+    const wide = levels.reduce((a, b) => (b.width > a.width ? b : a));
+    renderer.setLevel(wide);
+    assert.ok(renderer.T >= 28, `the widest map has tiles of ${renderer.T}px on a 390 px phone`);
   });
 
   test('every scene draws along its stored solution, in play, preview and opening modes', () => {

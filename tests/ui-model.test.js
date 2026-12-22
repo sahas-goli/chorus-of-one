@@ -4,7 +4,7 @@ import { parseLevel } from '../src/core/level.js';
 import { createSession, replayFrames } from '../src/core/session.js';
 import {
   NUDGE_AFTER, SKIP_AFTER, beatTrackModel, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, helpOffer, hintFor,
-  keyToCommand, nextSceneIndex, nudgesOf, pickAttractScene, roman, runSummary, sceneLabel, swipeDirection, unlockedFlags,
+  keyToCommand, nextSceneIndex, nudgesOf, pickAttractScene, resumeIndex, roman, runSummary, sceneLabel, swipeDirection, unlockedFlags,
 } from '../src/ui/model.js';
 
 test('keyToCommand maps the keys of PRD section 6', () => {
@@ -218,6 +218,18 @@ test('finaleMoment with reduced motion is one finished still', () => {
 test('finaleLine counts the ribbons and owns up to skipped scenes', () => {
   assert.equal(finaleLine({ ribbons: 40, ribbonTotal: 40, solved: 20, total: 20 }), 'Every part played and all 40 ribbons won. A full house, on its feet.');
   assert.equal(finaleLine({ ribbons: 31, ribbonTotal: 40, solved: 20, total: 20 }), 'Every part played, and 31 of 40 ribbons won. The rest are still on offer.');
+  assert.equal(finaleLine({ ribbons: 32, ribbonTotal: 33, solved: 20, total: 20 }), 'Every part played, and 32 of 33 ribbons won. The last one is still on offer.', 'R05');
   assert.match(finaleLine({ ribbons: 30, ribbonTotal: 40, solved: 19, total: 20 }), /30 of 40 ribbons\. One scene is still waiting to be solved\./);
   assert.match(finaleLine({ ribbons: 10, ribbonTotal: 40, solved: 17, total: 20 }), /3 scenes are still waiting/);
+});
+
+test('R06: a saved rehearsal decides where the title button leads, if its scene is open', () => {
+  const ids = ['a', 'b', 'c'];
+  const all = [true, true, true];
+  assert.equal(resumeIndex(ids, { id: 'c', recorded: [], live: 'R' }, all), 2);
+  assert.equal(resumeIndex(ids, { id: 'c' }, [true, true, false]), -1, 'a locked scene is not offered');
+  assert.equal(resumeIndex(ids, null, all), -1);
+  assert.equal(resumeIndex(ids, undefined, all), -1);
+  assert.equal(resumeIndex(ids, { id: 'gone' }, all), -1);
+  assert.equal(resumeIndex(ids, {}, all), -1);
 });

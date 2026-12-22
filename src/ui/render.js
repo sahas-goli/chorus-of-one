@@ -503,6 +503,34 @@ function drawBoards(ctx, px, py, T, gx, gy, tint) {
   }
 }
 
+/** The largest tile the play stage draws, in CSS pixels. */
+export const MAX_TILE = 120;
+/** How much of an all-wall edge row or column may be hidden: sideways behind the curtains, and above and below. */
+const TUCK_X = 0.6;
+const TUCK_Y = 0.35;
+
+/**
+ * The tile size that fits a level into a box, letting all-wall edges tuck out of the box.
+ * @param {object} level parsed level
+ * @param {number} availW box width
+ * @param {number} availH box height
+ * @param {number} [tuck] 1 to tuck all-wall edges, 0 to keep the whole map inside the box
+ * @returns {{T: number, w: number, h: number, left: number, top: number}} T: tile size; w and
+ *   h: tiles that must stay inside the box; left and top: tiles hidden on those sides
+ */
+export function fitTiles(level, availW, availH, tuck = 1) {
+  const wall = (cells) => cells.every((tile) => tile === '#');
+  const rows = level.tiles;
+  const top = wall(rows[0]) ? TUCK_Y * tuck : 0;
+  const bottom = wall(rows[rows.length - 1]) ? TUCK_Y * tuck : 0;
+  const left = wall(rows.map((row) => row[0])) ? TUCK_X * tuck : 0;
+  const right = wall(rows.map((row) => row[row.length - 1])) ? TUCK_X * tuck : 0;
+  const w = level.width - left - right;
+  const h = level.height - top - bottom;
+  const T = Math.max(12, Math.floor(Math.min(availW / w, availH / h, MAX_TILE)));
+  return { T, w, h, left, top };
+}
+
 /**
  * The play-screen stage. Call `resize()` when the canvas box changes, `setLevel()` when the
  * scene changes, and `draw(view)` every frame.
@@ -575,14 +603,19 @@ export class StageRenderer {
     ctx.fillRect(open.x, open.y, open.w, open.h);
     const level = this.level;
     if (!level) return;
-    const side = this.tight ? clamp(open.w * 0.045, 8, 30) : clamp(open.w * 0.07, 16, 70);
+    const side = this.tight ? clamp(open.w * 0.045, 8, 30) : clamp(open.w * 0.06, 14, 70);
     const pad = this.tight ? 3 : clamp(open.h * 0.03, 5, 16);
     const availW = open.w - side * 2;
     const availH = open.h - m.valance * 0.9 - pad * 2;
-    const T = Math.max(12, Math.floor(Math.min(availW / level.width, availH / level.height, 96)));
+    // The outer ring of a map is nearly always bare wall. Where a whole edge is, part of it
+    // may tuck behind the curtains, the valance or the footlights, so that the tiles the
+    // actors use are drawn larger (QA finding R03). An edge with an entrance in it stays
+    // fully in view.
+    const fit = fitTiles(level, availW, availH, this.tight ? 0 : 1);
+    const T = fit.T;
     this.T = T;
-    this.gx = Math.round(open.x + (open.w - T * level.width) / 2);
-    this.gy = Math.round(open.y + m.valance * 0.9 + pad + (availH - T * level.height) / 2);
+    this.gx = Math.round(open.x + side + (availW - T * fit.w) / 2 - T * fit.left);
+    this.gy = Math.round(open.y + m.valance * 0.9 + pad + (availH - T * fit.h) / 2 - T * fit.top);
     this.lift = Math.round(T * 0.2);
     // Dim plank lines across the whole stage so the set sits on a real floor.
     ctx.save();

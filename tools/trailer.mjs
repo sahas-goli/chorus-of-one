@@ -146,13 +146,18 @@ async function record(workDir) {
       }
     });
     /**
-     * Shows a caption. `top` is its distance from the top of the window in pixels: on the play
-     * screen 488 puts it over the line of key hints, below the stage and above the script rows.
+     * Shows a caption. `top` is its distance from the top of the window in pixels. Without
+     * one the caption sits on the play screen's stage, over the footlights and clear of the
+     * actors, centred on the stage (which has the script rows beside it at this window size).
      */
-    const caption = (text, top = 488, minHeight = 0) => page.evaluate(([words, y, least]) => {
+    const caption = (text, top = null, minHeight = 0) => page.evaluate(([words, y, least]) => {
       const el = document.getElementById('trailer-caption');
       el.textContent = words;
-      el.style.top = `${y}px`;
+      const stage = document.getElementById('stage-wrap').getBoundingClientRect();
+      const onStage = y === null && stage.width > 0;
+      el.style.left = onStage ? `${stage.left + stage.width / 2}px` : '50%';
+      el.style.fontSize = onStage ? `${Math.min(27, stage.width / 26)}px` : '';
+      el.style.top = `${onStage ? stage.bottom - 62 : y ?? 648}px`;
       el.style.boxSizing = 'border-box';
       el.style.minHeight = `${least}px`;
       el.style.lineHeight = least ? `${least - 22}px` : '';

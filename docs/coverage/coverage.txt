@@ -1,9 +1,9 @@
 Chorus of One: unit-test coverage of src/ (node --test, built-in coverage)
 Command: npm run coverage
 
-# tests 321
+# tests 329
 # suites 48
-# pass 321
+# pass 329
 # fail 0
 # cancelled 0
 # skipped 0
@@ -23,19 +23,19 @@ Command: npm run coverage
 #   anim.js    | 100.00 |    98.53 |  100.00 | 
 #   attract.js | 100.00 |    96.55 |  100.00 | 
 #   audio.js   | 100.00 |    98.73 |   96.88 | 
-#   flow.js    | 100.00 |    96.85 |  100.00 | 
+#   flow.js    |  99.60 |    96.67 |  100.00 | 297-300
 #   icons.js   | 100.00 |   100.00 |  100.00 | 
 #   input.js   | 100.00 |   100.00 |  100.00 | 
-#   model.js   | 100.00 |    97.95 |  100.00 | 
-#   render.js  | 100.00 |    99.08 |  100.00 | 
+#   model.js   | 100.00 |    98.08 |  100.00 | 
+#   render.js  | 100.00 |    98.52 |  100.00 | 
 #   storage.js | 100.00 |    95.87 |  100.00 | 
 #   theme.js   | 100.00 |   100.00 |  100.00 | 
 # -------------------------------------------------------------
-# all files    | 100.00 |    98.15 |   99.71 | 
+# all files    |  99.92 |    97.99 |   99.71 | 
 # -------------------------------------------------------------
 # end of coverage report
 
-Files in src/: 16. Measured above: 14 (4782 lines).
-NOT loaded by any unit test, so NOT in the table and NOT in its totals (1082 lines, 0% unit coverage):
-  src/ui/main.js  (434 lines; needs a browser DOM; exercised by tests/e2e/smoke.mjs)
-  src/ui/play.js  (648 lines; needs a browser DOM; exercised by tests/e2e/smoke.mjs)
+Files in src/: 16. Measured above: 14 (4861 lines).
+NOT loaded by any unit test, so NOT in the table and NOT in its totals (1092 lines, 0% unit coverage):
+  src/ui/main.js  (441 lines; needs a browser DOM; exercised by tests/e2e/smoke.mjs)
+  src/ui/play.js  (651 lines; needs a browser DOM; exercised by tests/e2e/smoke.mjs)

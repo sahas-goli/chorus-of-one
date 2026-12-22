@@ -115,8 +115,11 @@ async function main() {
   const press = async (page, script) => {
     for (const action of script) await page.keyboard.press(KEYS[action]);
   };
+  /** Waits until the between-takes card is up and waiting for the player. */
+  const cardUp = (page) => page.waitForFunction(() => window.__chorus.state().cardUp, null, { timeout: 20000 });
   /** Waits for the between-takes card, lifts it with Enter and lets the stray-press guard pass. */
   const nextTake = async (page) => {
+    await cardUp(page);
     await page.waitForSelector('.card-take');
     await page.keyboard.press('Enter');
     await waitPhase(page, 'play');
@@ -141,11 +144,16 @@ async function main() {
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return inside && (top === el || el.contains(top));
   }, selector);
-  /**
-   * Waits until a movement key would be played: keys typed past a take's last beat are
-   * dropped until the next role's card has been up for a moment (flow.js, KEY_GUARD_MS).
-   */
+  /** Waits until a movement key would be played (no card up, the curtain risen). */
   const ready = (page) => page.waitForFunction(() => window.__chorus.state().acceptsMoves, null, { timeout: 20000 });
+  /** True when every row of the beat track is wholly in view, inside its panel and the window. */
+  const rowsInView = (page) => page.evaluate(() => {
+    const panel = document.querySelector('.track-panel').getBoundingClientRect();
+    return [...document.querySelectorAll('.track-row')].every((row) => {
+      const box = row.getBoundingClientRect();
+      return box.height > 0 && box.top >= panel.top - 0.5 && box.bottom <= Math.min(panel.bottom, window.innerHeight) + 0.5;
+    });
+  });
   /** True when two boxes share no pixel. */
   const apart = (a, b) => a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
   /** The docked "not working yet" card leaves the whole stage in view, inside the window. */
@@ -320,9 +328,14 @@ async function main() {
     assert.ok(solved.solved.includes(first.id), 'the solve was saved');
     assert.deepEqual(await page.evaluate(() => window.__chorus.save().skipped), {}, 'solving a skipped scene clears the skip');
     await waitPhase(page, 'result');
-    assert.ok(Date.now() - solvedAt < 3800, `F21: result card about 3 s after the last key (${Date.now() - solvedAt} ms)`);
+    // R02: the replay runs at about 300 ms a beat and the final pose is held for a second
+    // before the card: followable, and still well under eight seconds.
+    const replayMs = Date.now() - solvedAt;
+    assert.ok(replayMs > first.beats * 280 + 1000 && replayMs < 7500, `R02: the first replay can be followed and is not long (${replayMs} ms for ${first.beats} beats)`);
     await page.waitForSelector('.card-result [data-act="next"]');
     assert.ok(await page.isVisible('.card-result .awards'), 'ribbons are shown');
+    // R02: with the stage beside the HUD the card stands in the side column, clear of the stage.
+    assert.ok(apart(await page.locator('.card-result').boundingBox(), await page.locator('#stage').boundingBox()), 'R02: the result card leaves the final pose in view at 1280x800');
     await page.waitForTimeout(1500);
     await shot(page, 'solved');
     await page.click('#stage', { position: { x: 30, y: 30 } });
@@ -341,27 +354,64 @@ async function main() {
     assert.ok(mashed.beat >= 0 && mashed.beat <= first.beats, 'beat stays in range after mashing');
 
     /* ---------------- two roles: curtain card, echo, pause, save and restore ---------------- */
-    // F21: a take change is playable about 1.2 s after the last beat.
+    // The card for the next take is up about half a second after the last beat, and waits.
     await load(page, duet);
     await press(page, duet.solution[0]);
     const takeEnd = Date.now();
-    await waitPhase(page, 'play');
-    assert.ok(Date.now() - takeEnd < 1900, `F21: take change in about 1.2 s (${Date.now() - takeEnd} ms)`);
+    await cardUp(page);
+    assert.ok(Date.now() - takeEnd < 1500, `the next take's card is up in about half a second (${Date.now() - takeEnd} ms)`);
     assert.equal((await state(page)).liveRole, 1);
+    assert.match(await page.locator('.card-take .slate-prompt').textContent(), /Press Enter or Space to begin/, 'the card says how to go on');
 
-    // N03: keys mashed at the end of a take never reach the next role.
+    // R01: the card stays until it is lifted, Space only lifts it, and nothing is recorded
+    // while it is in view. Space at about 800 ms and 1700 ms used to become a wait.
+    for (const delay of [800, 1700, 3200]) {
+      await load(page, duet);
+      await press(page, duet.solution[0]);
+      await cardUp(page);
+      await page.waitForTimeout(delay);
+      const shown = await page.evaluate(() => {
+        const card = document.querySelector('.card-take');
+        return card ? Number(getComputedStyle(card).opacity) : 0;
+      });
+      assert.equal(shown, 1, `R01: the card is still fully shown ${delay} ms after it came up`);
+      assert.equal((await state(page)).phase, 'interlude', `R01: the game still waits at ${delay} ms`);
+      await page.keyboard.press('Space');
+      const lifted = await state(page);
+      assert.equal(lifted.phase, 'play', `R01: Space at ${delay} ms lifts the card`);
+      assert.equal(await page.locator('.card-take').count(), 0, 'R01: the card is gone the moment play resumes');
+      assert.equal(lifted.beat, 0, `R01: Space at ${delay} ms is not recorded as a wait`);
+      assert.equal(await page.evaluate(() => window.__chorus.session.live), '', 'R01: role B has no beat yet');
+      await page.waitForTimeout(450);
+      await page.keyboard.press('Space');
+      assert.equal(await page.evaluate(() => window.__chorus.session.live), 'W', 'with the card gone, Space waits a beat');
+    }
+    // A step lifts the card too and is not played; the next one is.
+    await load(page, duet);
+    await press(page, duet.solution[0]);
+    await cardUp(page);
+    await page.waitForTimeout(600);
+    await page.keyboard.press('ArrowRight');
+    assert.equal((await state(page)).phase, 'play');
+    assert.equal(await page.evaluate(() => window.__chorus.session.live), '', 'R01: the key that lifts the card is never played');
+    await page.waitForTimeout(250);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => window.__chorus.session.live), 'R');
+
+    // N03: keys mashed at the end of a take never reach the next role, and a long burst of
+    // one key (T01) neither lifts the card nor leaks.
     await load(page, duet);
     await press(page, duet.solution[0]);
     for (const key of ['Space', 'ArrowRight', 'Space', 'ArrowDown', 'Space', 'Space']) await page.keyboard.press(key);
-    await waitPhase(page, 'play');
+    await nextTake(page);
     assert.equal((await state(page)).liveRole, 1);
     assert.equal(await page.evaluate(() => window.__chorus.session.live), '', 'N03: nothing leaked into the new take');
-
     await load(page, duet);
     await press(page, duet.solution[0]);
-    await page.waitForSelector('.card-take');
-    await shot(page, 'curtain-card');
-    await waitPhase(page, 'play');
+    for (let i = 0; i < 30; i += 1) await page.keyboard.press('ArrowLeft', { delay: 0 }).then(() => page.waitForTimeout(55));
+    const mashed2 = await state(page);
+    assert.equal(mashed2.phase, 'interlude', 'T01: a burst of one key does not lift the card');
+    assert.equal(mashed2.beat, 0, 'T01: and none of it is played');
 
     // F26: the menu pauses the curtain and the card.
     await load(page, duet);
@@ -383,8 +433,9 @@ async function main() {
     assert.equal(paused.phase, 'interlude', 'F26: nothing moves on behind the menu');
     assert.equal(paused.paused, true);
     await page.keyboard.press('Escape');
-    await waitPhase(page, 'play');
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(300);
+    assert.equal((await state(page)).phase, 'interlude', 'the card still waits when the menu closes');
+    await nextTake(page);
     assert.equal((await state(page)).beat, 0);
     const half = Math.min(3, duet.beats - 1);
     await press(page, duet.solution[1].slice(0, half));
@@ -392,6 +443,9 @@ async function main() {
     await page.keyboard.press('p');
     assert.match(await page.locator('#toast').textContent(), /Role A's take cleared · Z brings it back/);
     await page.keyboard.press('z');
+    assert.match(await page.locator('#toast').textContent(), /Role A's take is back/, 'R07: the toast names the role whose take came back');
+    assert.ok(await page.isVisible('#prev-sub'), 'R07: Prev role says on its face that it clears a take');
+    assert.match(await page.locator('#prev-sub').textContent(), /clears A's take/);
     assert.equal(await page.evaluate(() => window.__chorus.session.live), duet.solution[1].slice(0, half));
     assert.match(await page.locator('#btn-prev').getAttribute('title'), /clears its take/);
     await page.waitForTimeout(700);
@@ -462,6 +516,16 @@ async function main() {
     assert.equal((await state(page)).liveRole, taped, 'P and undo cannot reach a taped role');
     await page.waitForTimeout(2400);
     await shot(page, 'tapes-paths');
+    // R04: the "on tape" tag of a taped row is not clipped where the stacked layout shows it.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.waitForTimeout(200);
+    const heads = await page.evaluate(() => [...document.querySelectorAll('.track-row[data-taped] .track-role')].map((head) => {
+      const tag = head.querySelector('.role-state').getBoundingClientRect();
+      return { fits: head.scrollWidth <= head.clientWidth, shown: tag.width > 0, inside: tag.right <= head.getBoundingClientRect().right + 0.5 };
+    }));
+    assert.ok(heads.length > 0 && heads.every((head) => head.shown && head.fits && head.inside), `R04: "on tape" is shown whole (${JSON.stringify(heads)})`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(200);
 
     // F04: watch the tapes alone, then come back to the same position.
     await press(page, tapes.solution[taped].slice(0, 1));
@@ -548,6 +612,32 @@ async function main() {
     await page.click('#screen-select [data-nav="title"]');
     assert.match(await page.locator('#btn-play').textContent(), /Play again/);
 
+    // R06: with a rehearsal saved, the title button goes back to it even when everything
+    // is solved, and the Scenes page marks the scene.
+    const mid = LEVELS[2];
+    await load(page, mid);
+    await press(page, mid.solution[0].slice(0, 3));
+    await page.reload();
+    await page.waitForSelector('#screen-title:not([hidden])');
+    assert.match(await page.locator('#btn-play').textContent(), /Continue/, 'R06: a saved rehearsal makes the button "Continue"');
+    await page.click('#btn-scenes');
+    await page.waitForSelector('#screen-select:not([hidden]) .scene-card');
+    assert.equal(await page.locator('.scene-card.rehearsing').count(), 1, 'R06: the Scenes page marks the scene in rehearsal');
+    assert.equal(await page.locator('.scene-card.rehearsing').getAttribute('data-index'), '2');
+    assert.match(await page.locator('.scene-card.rehearsing').textContent(), /In rehearsal/);
+    assert.match(await page.locator('.scene-card.rehearsing').getAttribute('aria-label'), /rehearsal is in progress/);
+    await page.click('#screen-select [data-nav="title"]');
+    await page.click('#btn-play');
+    await waitPhase(page, 'intro');
+    assert.equal((await state(page)).sceneId, mid.id, 'R06: Continue opens the scene in rehearsal');
+    await page.keyboard.press('Enter');
+    assert.equal((await state(page)).beat, 3, 'R06: at the beat where it was left');
+    await page.keyboard.press('r');
+    await page.click('#btn-menu');
+    await page.click('#dlg-menu button[value="title"]');
+    await page.waitForSelector('#screen-title:not([hidden])');
+    assert.match(await page.locator('#btn-play').textContent(), /Play again/, 'with the take cleared there is nothing to continue');
+
     // N09: hiding the tape paths does not carry over to the next scene.
     await load(page, tapes);
     await page.keyboard.press('g');
@@ -575,6 +665,37 @@ async function main() {
         const stageBox = await page.locator('#stage').boundingBox();
         assert.ok(stageBox.height >= 500, `N05: the stage uses the window's height on a short laptop (${stageBox.height}px)`);
       }
+    }
+    // R03: maps are drawn large. The scene with the most rows, at the sizes the review used.
+    const tallest = [...LEVELS].sort((x, y) => y.map.length - x.map.length || roles(y) - roles(x))[0];
+    for (const [width, height, least] of [[1280, 800, 60], [1366, 650, 50]]) {
+      await page.setViewportSize({ width, height });
+      await load(page, tallest);
+      await page.waitForTimeout(300);
+      const { tile } = await state(page);
+      assert.ok(tile >= least, `R03: ${tallest.id} has tiles of ${tile}px at ${width}x${height} (at least ${least})`);
+    }
+    // R08: a four-role scene, the docked card and a nudge: every row of the beat track is in view.
+    for (const [width, height] of [[1366, 650], [1280, 800]]) {
+      await page.setViewportSize({ width, height });
+      await load(page, crowd);
+      for (let take = givenOf(crowd); take < roles(crowd); take += 1) {
+        await page.keyboard.press('h');
+        if (take + 1 < roles(crowd)) await nextTake(page);
+      }
+      await page.waitForSelector('.card-stuck');
+      if (!(await page.locator('.card-stuck [data-act="nudge"]').count())) {
+        await page.keyboard.press('r');
+        await page.keyboard.press('h');
+        await page.waitForSelector('.card-stuck [data-act="nudge"]');
+      }
+      await page.click('.card-stuck [data-act="nudge"]');
+      await page.waitForSelector('.card-stuck .stuck-nudge');
+      await dockedClear(page, `${width}x${height} with a nudge`);
+      assert.ok(await rowsInView(page), `R08: all ${roles(crowd)} rows of the beat track are in view at ${width}x${height}`);
+      await page.waitForTimeout(400);
+      if (width === 1366) await shot(page, 'not-working-1366x650');
+      await page.keyboard.press('r');
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.evaluate((id) => window.__chorus.loadScene(id), crowd.id);
@@ -687,7 +808,16 @@ async function main() {
     await mobile.tap('#btn-undo');
     assert.equal((await state(mobile)).beat, 0, 'the undo button steps back');
     await press(mobile, duet.solution[0]);
-    await nextTake(mobile);
+    // R01 on touch: a tap on the stage about 800 ms after the card came up lifts it and is
+    // not a wait; the next tap is.
+    await cardUp(mobile);
+    await mobile.waitForTimeout(800);
+    await mobile.tap('#stage');
+    await waitPhase(mobile, 'play');
+    assert.equal(await mobile.locator('.card-take').count(), 0);
+    assert.equal(await mobile.evaluate(() => window.__chorus.session.live), '', 'R01: the tap that lifts the card is not a wait');
+    await mobile.waitForTimeout(450);
+    assert.ok(await mobile.isVisible('#prev-sub'), 'R07: the phone shows what Prev role clears');
     await press(mobile, duet.solution[1].slice(0, half));
     await mobile.waitForTimeout(600);
     await shot(mobile, 'mobile-play');
@@ -722,8 +852,7 @@ async function main() {
     // The docked card on a small phone: the worst case is the scene with the most roles,
     // with a nudge showing.
     await mobile.tap('#btn-hold');
-    await ready(mobile);
-    await waitPhase(mobile, 'play');
+    await nextTake(mobile);
     await mobile.tap('#btn-hold');
     await mobile.waitForSelector('.card-stuck');
     await dockedClear(mobile, '360x640');
@@ -763,6 +892,19 @@ async function main() {
     await shot(big, 'mobile-nudge');
     await big.tap('.card-stuck [data-act="retake"]');
     assert.match(await big.locator('#toast').textContent(), /Undo brings it back/, 'toasts name buttons, not keys, on touch');
+    // R03: the widest and the tallest maps on a 390 px phone.
+    for (const def of [[...LEVELS].sort((x, y) => y.map[0].length - x.map[0].length)[0], [...LEVELS].sort((x, y) => y.map.length - x.map.length || roles(y) - roles(x))[0]]) {
+      await open(big, def);
+      await big.touchscreen.tap(195, 420);
+      await waitPhase(big, 'play');
+      await big.waitForTimeout(300);
+      const { tile } = await state(big);
+      assert.ok(tile >= 30, `R03: ${def.id} has tiles of ${tile}px at 390x844`);
+      if (def.map.length >= 8) {
+        await big.waitForTimeout(2200);
+        await shot(big, 'mobile-play-390x844');
+      }
+    }
     // The finale on a phone.
     await big.evaluate((id) => window.__chorus.loadScene(id), last.id);
     await big.evaluate((scripts) => window.__chorus.solveWith(scripts), last.solution);
@@ -811,8 +953,7 @@ async function main() {
     await shot(land, 'landscape-play');
     // The docked card in landscape sits beside the stage.
     await land.tap('#btn-hold');
-    await ready(land);
-    await waitPhase(land, 'play');
+    await nextTake(land);
     await land.tap('#btn-hold');
     await land.waitForSelector('.card-stuck');
     await dockedClear(land, '740x360');

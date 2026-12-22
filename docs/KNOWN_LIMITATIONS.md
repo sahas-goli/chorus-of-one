@@ -8,7 +8,7 @@
 - **Recording blind.** A few scenes ask you to record a role walking into a door that only opens in a later take. One early scene teaches this, and undo works across takes, but it can still surprise.
 - **Unit coverage.** `src/ui/main.js` and `src/ui/play.js` need a browser DOM and are covered only by the browser test (`tests/e2e/smoke.mjs`), not by unit tests. `docs/coverage/` says so.
 - **Rendering tests.** The renderer and audio tests prove the code runs on every scene. They do not check how it looks or sounds.
-- **Keys and cards.** Keys typed ahead at the end of a take are dropped until the next card has been up for 350 ms. A movement key pressed after that lifts the card and is played.
+- **Keys and cards.** The card between takes waits for a key or a tap, and the press that lifts it is never played, so every take change costs one extra press. Keys typed ahead at the end of a take are dropped; a movement key lifts the card only after it has been up for 350 ms and only if it is not part of a burst of presses.
 - **Very small or very large screens.** Layout is checked from 360 px wide phones to 2560 px desktops. Below 360 px some text can overflow by a few pixels.
 - **Tape paths.** The drawn path of a tape assumes your current role stands still for the rest of the take, so while you stand in a tape's way its path stops behind you.
 - **Stuck card on small phones.** At 360 by 640, a four-role scene with a nudge showing shrinks the stage to 150 px high, and the stage direction is hidden while the card is up.
@@ -17,6 +17,8 @@
 - **Previous role.** Going back a role clears that role's take (undo restores it); an earlier take can't be amended in place.
 - **Review scripts.** `tools/qa/` holds the first review's ad-hoc scripts as they were run; some expect the older interface and are not part of `npm test`.
 - **Replay can be skipped by accident.** Any key skips the opening-night replay, so keys typed past the last beat of the final take can skip it; "Replay" on the result card shows it again.
-- **Short laptop windows.** At about 1366 by 650, a four-role scene with the stuck card and a nudge showing pushes the last row of the beat track out of view (the panel scrolls).
+- **Short laptop windows.** At about 1366 by 650, while the stuck card shows a nudge, the stage direction and the card's advice line are hidden so that all four rows of the beat track stay in view. In windows shorter than that the beat track can still scroll inside its panel.
+- **Wide maps on phones.** On a 390 px wide phone the widest map (11 tiles) is drawn with tiles of about 31 px, and the numbers on the tape paths are small.
+- **Layout switch.** Landscape windows up to 859 px high put the stage beside the beat track; taller windows put it above. Resizing a window across that height rearranges the screen.
 - **No editor, no online features, no music track, English only.**
 - **Open review findings.** `docs/QA_REPORT.md` keeps the status of every finding from the independent review.

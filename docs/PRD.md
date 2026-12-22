@@ -66,7 +66,7 @@ A player who cannot solve a scene must still be able to see the rest of the game
   - Act I (5 or 6 scenes): moving, marks, takes, plates and doors.
   - Act II (6 scenes): crates, two door colours, timing.
   - Act III (8 scenes): tapes and flubs on purpose, three and four roles.
-- Each scene has a one-line stage direction as its title and hint, and two nudges for players who are stuck (4.7).
+- Each scene has a short stage direction and two nudges for players who are stuck (4.7). In Act I the direction may say who does what, because that act teaches. From Act II on it sets the scene and the goal and no more; the first nudge points at the idea and the second says who does what.
 - Every scene ships with a stored solution that the test suite replays.
 
 ## 6. Interface
@@ -75,7 +75,9 @@ A player who cannot solve a scene must still be able to see the rest of the game
 - Keyboard: arrows or WASD move, Space waits, Z or Backspace undoes one beat, R retakes, P goes back a role, H holds to curtain, Enter continues, N asks for a nudge once one is on offer, Esc opens the menu, M mutes.
 - Touch: swipe on the stage to move, tap the stage to wait, on-screen buttons for the rest. Hints, cards and toasts name gestures and buttons instead of keys when the player is using touch.
 - The "scene isn't working yet" card is docked below the stage (beside it on a landscape phone), never over it, so the player can see where everybody stopped. Its default button is Undo: Enter steps back one beat and never clears a take.
-- Keys typed past the last beat of a take cannot become the first beats of the next role. Nothing touches the between-takes card before it is on screen. Once it is up, Enter, Space or a tap lift it and are not played, and stray presses in the next 0.4 s are dropped. A step (arrows, WASD) lifts the card and is played, as on a scene's first card, but only after the card has been up for about a third of a second. Any key skips the opening-night replay.
+- Keys typed past the last beat of a take cannot become the first beats of the next role. The between-takes card stays on screen until the player lifts it, and nothing is played while it is in view. Nothing touches the card before it is on screen. Once it is up, Enter, Space or a tap lift it at once; a step (arrows, WASD) lifts it once it has been up for about a third of a second, unless the step is part of a burst of presses that began earlier. The press that lifts the card is never played. After Enter, Space or a tap, stray presses in the next 0.4 s are dropped, and so is the rest of any burst. Any key skips the opening-night replay.
+- The first opening-night replay runs at about 300 ms a beat (a little faster for scenes of more than 20 beats, so that the replay stays under about six seconds), and the final pose is held for a second before the result card appears. Where the stage stands beside the HUD and the side column has room, the result card is placed in that column and not over the stage. With reduced motion the actors move from tile to tile without a glide, at the same pace. "Replay" on the card shows it again.
+- In landscape windows up to 859 px high (most laptops) the stage stands beside the HUD and takes the full height; taller windows put the stage above the HUD. Where a whole edge of a map is bare wall, part of that edge may be hidden behind the curtains so that the tiles in use are drawn larger.
 - The drawn tape paths follow the takes as they stand: once a tape has been blocked its path is redrawn from what it now does (the live role is assumed to stay where it is), with a "!" where it is blocked and its undisturbed route kept as a faint line.
 - Finishing the last scene leads to a short curtain call: the four roles walk on from the wings and bow twice to synthesized applause, with a line giving the ribbons won out of those on offer (and any scenes still unsolved), then the credits. It can be skipped at any moment, and with reduced motion it is a single still picture. It is drawn in code like everything else.
 - Each role has its own colour, shape and letter, so colour alone never carries meaning. Door and plate colours also carry a symbol.
@@ -140,3 +142,10 @@ createSession(level) -> Session
 - "Prev role" says that it clears the earlier role's take (section 4.4).
 - Tape scenes where every solved ending costs the same offer a single ribbon, Improv; only the finale keeps Brisk in Act III (section 4.6, QA finding F13).
 - The browser claim is cut down to what has been tested (section 7).
+
+## 12. Changes after the fourth review (2026-12-22)
+- The between-takes card waits for the player and is never faded out over a take that has begun; the press that lifts it is never played (section 6, finding R01).
+- The first opening-night replay is slower and the final pose is shown before the result card (section 6, R02).
+- Side layout for landscape windows up to 859 px high, and all-wall map edges tucked behind the curtains, so that maps are drawn larger (section 6, R03).
+- Stage directions in Acts II and III no longer say who does what; the nudges carry that (section 5).
+- With a rehearsal saved, the title button reads "Continue" and opens that scene, and the scene list marks it "In rehearsal" (R06). "Prev role" shows "clears A's take" on the button (R07).

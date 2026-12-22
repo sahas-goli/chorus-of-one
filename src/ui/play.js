@@ -46,7 +46,6 @@ export class PlayScreen {
     this.applauseAt = -Infinity;
     this.inputKind = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keyboard';
     this.toastTimer = null;
-    this.fadeTimer = null;
     this.trackCells = [];
     this.trackRows = [];
     // Game time stops while the menu is open, so tweens and curtains freeze with the flow.
@@ -305,10 +304,9 @@ export class PlayScreen {
   card(kind, info) {
     const active = document.activeElement;
     if (this.overlay.contains(active) || this.dock.contains(active)) active.blur();
-    clearTimeout(this.fadeTimer);
     // A scene's first card waits for the player, so it may use the whole screen. The result
     // card is laid over the whole screen too, so a short stage never clips its buttons.
-    this.overlay.classList.toggle('wide', kind === 'take' && Boolean(info.waits));
+    this.overlay.classList.toggle('wide', kind === 'take' && Boolean(info.first));
     this.overlay.classList.toggle('free', kind === 'result');
     const docked = kind === 'stuck';
     this.dock.hidden = !docked;
@@ -336,17 +334,6 @@ export class PlayScreen {
     this.dirty = true;
   }
 
-  /** Lets the between-takes card fade away while play has already resumed. */
-  fadeCard() {
-    const card = this.overlay.firstElementChild;
-    if (!card) return;
-    card.classList.add('leaving');
-    clearTimeout(this.fadeTimer);
-    this.fadeTimer = setTimeout(() => {
-      if (this.overlay.firstElementChild === card) this.overlay.innerHTML = '';
-    }, this.reduced ? 500 : 1100);
-  }
-
   /** Shrinks a card that is taller or wider than the stage, so nothing is cut off. */
   fitCard() {
     const card = this.overlay.firstElementChild;
@@ -360,6 +347,17 @@ export class PlayScreen {
       card.style.maxHeight = `${vh - 16}px`;
       const h = card.offsetHeight;
       const w = card.offsetWidth;
+      // With the stage beside the HUD, the result card goes into the free part of the side
+      // column when it fits there, so the final pose on the stage stays in view.
+      const track = document.querySelector('#screen-play .track-panel').getBoundingClientRect();
+      const controls = document.querySelector('#screen-play .controls').getBoundingClientRect();
+      const beside = card.classList.contains('card-result') && track.left >= stage.right
+        && controls.top - track.bottom >= h + 16 && track.width >= w;
+      if (beside) {
+        card.style.top = `${track.bottom + (controls.top - track.bottom - h) / 2}px`;
+        card.style.left = `${track.left + (track.width - w) / 2}px`;
+        return;
+      }
       const anchor = card.classList.contains('card-stuck') ? stage.bottom - h - stage.height * 0.03 : stage.top + (stage.height - h) / 2;
       card.style.top = `${Math.max(8, Math.min(anchor, vh - h - 8))}px`;
       card.style.left = `${Math.max(8, Math.min(stage.left + (stage.width - w) / 2, vw - w - 8))}px`;
@@ -377,7 +375,7 @@ export class PlayScreen {
       .map((note, i) => `<p class="slate-note${info.taped && info.first ? ' slate-tape' : ''}">${i === 0 && info.taped && info.first ? `<span class="tape-chip">${ICONS.tape}On tape</span> ` : ''}${escapeHtml(note)}</p>`)
       .join('');
     const prompt = info.waits
-      ? `<p class="slate-prompt">${this.inputKind === 'touch' ? 'Tap to begin' : 'Press any key to begin'}</p>`
+      ? `<p class="slate-prompt">${this.inputKind === 'touch' ? 'Tap to begin' : info.first ? 'Press any key to begin' : 'Press Enter or Space to begin'}</p>`
       : '';
     return `<div class="card card-take" aria-hidden="true">
         <div class="clapper"><div class="clapper-arm"></div><div class="clapper-base"></div></div>
@@ -579,6 +577,9 @@ export class PlayScreen {
       ? `Back to Role ${hud.prevLetter} (P): clears its take so you can record it again. Undo straight after brings it back.`
       : hud.taped ? 'The earlier roles are on tape and cannot be re-recorded' : 'Previous role (P): there is no earlier role yet';
     $('btn-prev').title = prevTitle;
+    // The button says on its face what it costs, since a touch screen shows no tooltip.
+    $('prev-sub').hidden = !hud.canPrev;
+    $('prev-sub').textContent = hud.canPrev ? `clears ${hud.prevLetter}'s take` : '';
     $('btn-prev').setAttribute('aria-label', hud.canPrev ? `Go back to Role ${hud.prevLetter} and clear its take` : 'Go back to the previous role');
     $('btn-hold').disabled = !hud.canHold;
     $('btn-wait').disabled = !hud.canWait;
@@ -629,6 +630,8 @@ export class PlayScreen {
       curtain: this.curtainValue(this.now()),
       showPaths: this.showPaths,
       inputKind: this.inputKind,
+      // The size of a floor tile as drawn, in CSS pixels.
+      tile: this.renderer.T ?? 0,
       // The tape routes as drawn: how many tiles, how many flubs, and whether the route
       // has left the tape's undisturbed path.
       routes: this.flow ? this.flow.paths().map((path) => ({ stops: path.stops.length, flubs: path.flubs.length, changed: path.solo !== null, end: path.stops.at(-1) })) : [],

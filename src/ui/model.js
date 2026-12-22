@@ -142,6 +142,18 @@ export function nextSceneIndex(ids, solved, unlockAll = false, skipped = {}) {
   return owed < 0 ? 0 : owed;
 }
 
+/**
+ * The scene whose rehearsal is saved, if it can still be opened: where the title's button
+ * leads, whatever else is solved. -1 when there is no rehearsal to go back to.
+ * @param {string[]} ids scene ids in play order
+ * @param {{id?: string}|null|undefined} progress the saved rehearsal
+ * @param {boolean[]} open which scenes are unlocked (see unlockedFlags)
+ */
+export function resumeIndex(ids, progress, open) {
+  const index = progress?.id ? ids.indexOf(progress.id) : -1;
+  return index >= 0 && open[index] ? index : -1;
+}
+
 /** Failed curtains in one scene before a nudge is offered, and before the scene may be skipped. */
 export const NUDGE_AFTER = 2;
 export const SKIP_AFTER = 4;
@@ -294,5 +306,5 @@ export function finaleLine({ ribbons, ribbonTotal, solved, total }) {
     return `You took your bow with ${count}. ${owed === 1 ? 'One scene is' : `${owed} scenes are`} still waiting to be solved.`;
   }
   if (ribbons >= ribbonTotal) return `Every part played and all ${ribbonTotal} ribbons won. A full house, on its feet.`;
-  return `Every part played, and ${count} won. The rest are still on offer.`;
+  return `Every part played, and ${count} won. ${ribbonTotal - ribbons === 1 ? 'The last one is' : 'The rest are'} still on offer.`;
 }
