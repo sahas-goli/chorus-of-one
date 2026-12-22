@@ -890,7 +890,7 @@ describe('opening night and the result', () => {
 
   test('missed ribbons say what to do; scenes without a par offer one ribbon', () => {
     const { flow, host } = setup(SOLO);
-    play(flow, ['continue', 'L', 'R', 'R', 'W', 'continue']);
+    play(flow, ['continue', 'R', 'L', 'R', 'R', 'continue']);
     assert.deepEqual(host.cardInfo.ribbons.map((r) => r.earned), [true, false]);
     assert.match(host.cardInfo.ribbons[1].note, /Use 2 moves or fewer\. Waits are free; a bump counts\./);
     assert.match(host.announced.at(-1), /Ribbon: Clean\./);
@@ -908,7 +908,7 @@ describe('opening night and the result', () => {
     play(flow, ['continue', ...'RRRRR', 'next', ...'WRLWW', 'continue']);
     if (flow.phase === 'result') {
       assert.equal(host.cardInfo.ribbons[0].earned, false);
-      assert.match(host.cardInfo.ribbons[0].note, /no flubs/);
+      assert.match(host.cardInfo.ribbons[0].note, /^Role A was blocked on beat 2: the .+ door was shut\. A blocked move is a flub: wait there instead\.$/);
     } else {
       assert.equal(flow.phase, 'stuck');
     }
@@ -1353,12 +1353,67 @@ describe('stuck: the docked card, nudges and skipping (PRD 4.7)', () => {
     flow.command('W');
     assert.match(host.toasts.at(-1), /^Role A flubbed: the .+ door was shut$/);
     assert.match(host.announced.at(-1), /^Role A flubbed: the .+ door was shut\. Beat 3 of 5\.$/);
-    // A role stopped by another actor is a plain flub: no line on screen.
+    // A tape stopped by another actor is a plain flub: no line on screen.
     const tape = setup(TAPE);
     play(tape.flow, ['continue', 'L', 'U']);
     const before = tape.host.toasts.length;
     play(tape.flow, ['W', 'W']);
     assert.equal(tape.host.toasts.length, before);
+    // X05: a tape scene has no Clean ribbon, so the player's own blocked moves get no line
+    // there either, though they are counted.
+    const own = setup(TAPE);
+    play(own.flow, ['continue', 'R', 'R']);
+    assert.equal(own.flow.hud().flubs > 0, true);
+    assert.deepEqual(own.host.toasts, []);
+  });
+
+  test('X05: every blocked move that will count is named when it happens, with what was in the way', () => {
+    // Two lanes side by side. Role A alone walks into the end wall: a bump, and a warning.
+    const LANES = parseLevel({ id: 'lanes', act: 1, title: 'Lanes', direction: 'Two lanes.', beats: 5, par: 5, map: ['#####', '#1.x#', '#2.x#', '#####'] });
+    const { flow, host, clock } = setup(LANES);
+    play(flow, ['continue', 'R', 'R', 'R']);
+    assert.equal(host.toasts.at(-1), 'Blocked by a wall: on opening night that will be a flub · Z takes it back');
+    assert.equal(flow.hud().flubs, 0);
+    play(flow, ['W', 'W', 'next', 'R', 'R']);
+    assert.equal(flow.hud().flubs, 0);
+    // In Role B's take the replaying Role A is blocked by the wall: named, with the cause.
+    flow.command('W');
+    assert.equal(host.toasts.at(-1), 'Role A flubbed: a wall was in the way');
+    // The whole cast is on stage, so Role B's own blocked move is a flub as well.
+    flow.command('undo');
+    flow.command('R');
+    assert.equal(host.toasts.at(-1), 'Role A flubbed: a wall was in the way', 'one line a beat: the first');
+    assert.equal(flow.hud().flubs, 2);
+    assert.match(host.announced.at(-1), /Role A flubbed\. Role B flubbed\./);
+    play(flow, ['W', 'W']);
+    clock.advance(20000);
+    assert.equal(flow.phase, 'result');
+    assert.equal(host.cardInfo.summary, '6 moves (par 5) · 2 flubs');
+    assert.equal(host.cardInfo.ribbons[0].note, 'Role A was blocked on beat 3, the first of 2 flubs: a wall was in the way. A blocked move is a flub: wait there instead.');
+    // On a touch screen the line names the button.
+    const touch = setup(LANES, { isTouch: () => true });
+    play(touch.flow, ['continue', 'L']);
+    assert.equal(touch.host.toasts.at(-1), 'Blocked by a wall: on opening night that will be a flub · Undo takes it back');
+    // A bump into another role or a shut door may yet come good: no line.
+    const door = setup(DOOR);
+    play(door.flow, ['continue', 'R', 'R']);
+    assert.deepEqual(door.host.toasts, []);
+  });
+
+  test('X05: what was in the way is told apart: another role, a crate, a single flub', () => {
+    const QUEUE = parseLevel({ id: 'queue', act: 1, title: 'Queue', direction: 'In a row.', beats: 4, par: null, map: ['######', '#21xx#', '######'] });
+    const { flow, host, clock } = setup(QUEUE);
+    play(flow, ['continue', ...'RRWW', 'next', 'W', 'R', 'R', 'R']);
+    assert.match(host.toasts.at(-1), /^Role B flubbed: Role A was in the way · Z takes it back$/);
+    clock.advance(20000);
+    assert.equal(flow.phase, 'result');
+    assert.equal(host.cardInfo.ribbons[0].note, 'Role B was blocked on beat 4: Role A was in the way. A blocked move is a flub: wait there instead.');
+    const CRATE = parseLevel({ id: 'crate', act: 2, title: 'Crate', direction: 'Push.', beats: 4, par: null, map: ['#####', '#1ox#', '#####'] });
+    const crate = setup(CRATE);
+    play(crate.flow, ['continue', 'R', 'R']);
+    assert.match(crate.host.toasts.at(-1), /^Role A flubbed: a crate was in the way · Z takes it back$/);
+    assert.equal(crate.flow.blocker({ type: 'flub', role: 0 }, null), 'the way was blocked');
+    assert.equal(crate.flow.flubNote({ events: [[]], flubs: 0, states: [] }), 'Solve it with no flubs.');
   });
 
   test('Skip scene is offered after the fourth failed curtain, and only then does it leave', () => {
@@ -1555,7 +1610,7 @@ describe('W01: amend one take and keep the others (PRD 4.4)', () => {
     assert.equal(flow.summary().amending, 0, 'stepping back inside the take does not end it');
     flow.command('undo');
     assert.equal(flow.summary().amending, null);
-    assert.match(host.toasts.at(-1), /Role A keeps its earlier take/);
+    assert.equal(host.toasts.at(-1), 'Role A keeps its earlier take', 'back at the curtain: no unfinished take to name');
     clock.advance(5000);
     assert.equal(flow.phase, 'stuck');
     assert.deepEqual(flow.session.scripts, ['WWWWWW', B, C]);
@@ -1607,10 +1662,11 @@ describe('W01: amend one take and keep the others (PRD 4.4)', () => {
 
   test('with a role still to record: the amended take is recorded and play returns to that role behind a card', () => {
     const { flow, host, clock } = setup(RELAY);
-    play(flow, ['continue', ...'WWWWWW', 'next', ...B, 'next', 'R', 'W']);
+    play(flow, ['continue', ...'WWWWWW', 'next', ...B, 'next']);
     assert.equal(flow.summary().liveRole, 2);
     assert.deepEqual(flow.hud().amendable, [true, true, false]);
     flow.command('amend0');
+    assert.match(host.toasts.at(-1), /^Re-recording Role A · the other takes are kept · Z now puts the old take back$/);
     assert.equal(flow.summary().amending, 0);
     assert.equal(host.shown.actors.length, 2, 'Role C has no take yet and is not on stage');
     assert.deepEqual(flow.hud().amendable, [false, true, false]);
@@ -1648,6 +1704,82 @@ describe('W01: amend one take and keep the others (PRD 4.4)', () => {
     assert.equal(flow.summary().liveRole, 1);
     assert.equal(flow.session.live, 'RR');
     assert.match(host.toasts.at(-1), /Role A keeps its earlier take/);
+  });
+
+  test('X02: a take that was under way is kept while an earlier role is re-recorded, and the toast says so', () => {
+    const { flow, host, clock } = setup(RELAY);
+    play(flow, ['continue', ...'WWWWWW', 'next', ...B, 'next', 'R', 'W']);
+    flow.command('amend0');
+    assert.equal(host.toasts.at(-1), "Re-recording Role A · the other takes are kept, and Role C's unfinished take comes back afterwards · Z now puts the old take back");
+    assert.deepEqual(flow.progress(), { recorded: ['WWWWWW', B], live: '', amend: 0, pending: 'RW' }, 'it is saved with the rehearsal');
+    // The reviewer's steps: one move, then Undo twice. The old take and the two beats are back.
+    play(flow, ['R', 'undo', 'undo']);
+    assert.equal(flow.summary().amending, null);
+    assert.deepEqual({ role: flow.summary().liveRole, live: flow.session.live }, { role: 2, live: 'RW' });
+    assert.equal(host.toasts.at(-1), 'Role A keeps its earlier take · Role C is back at beat 3');
+    // Picked again and finished this time: the card says the take is back, and it is.
+    flow.command('amend0');
+    play(flow, [...A]);
+    clock.advance(700);
+    assert.equal(host.cardKind, 'take');
+    assert.deepEqual(host.cardInfo.notes, ["Role A's new take is in. Every take so far replays beside you.", "Role C's take is back where you left it, at beat 3."]);
+    assert.deepEqual(flow.progress(), { recorded: [A, B], live: 'RW' });
+    play(flow, ['continue']);
+    clock.advance(500);
+    play(flow, [...C.slice(2)]);
+    assert.equal(flow.summary().status, 'solved');
+    // Restored from a save in the middle of it: the set-aside take is still there.
+    const again = setup(RELAY, { saved: { recorded: ['WWWWWW', B], live: 'R', amend: 0, pending: 'RW' } });
+    assert.equal(again.flow.restored, true);
+    assert.equal(again.flow.session.pending, 'RW');
+  });
+
+  test('X02: picking another role in the middle of a re-recording says that the first keeps its earlier take', () => {
+    const { flow, host } = stuckTrio();
+    flow.cardAction('amend0');
+    play(flow, ['R']);
+    flow.command('amend1');
+    assert.equal(host.toasts.at(-1), 'Re-recording Role B · Role A keeps its earlier take, like the others · Z now puts the old take back');
+    assert.deepEqual(flow.session.recorded, ['WWWWWW', B, C]);
+  });
+
+  test('X09: a rehearsal restored inside a re-recording says so on its first card', () => {
+    const { host } = setup(RELAY, { saved: { recorded: ['WWWWWW', B, C], live: 'RW', amend: 0 } });
+    assert.equal(host.cardKind, 'take');
+    assert.equal(host.cardInfo.rerecord, true);
+    assert.equal(host.cardInfo.role, 0);
+    assert.deepEqual(host.cardInfo.notes, ['You were re-recording Role A. The other takes replay beside you.']);
+    assert.match(host.announced.at(-1), /You were re-recording Role A/);
+    assert.equal(setup(RELAY).host.cardInfo.rerecord, false);
+  });
+
+  test('X10: a line about one beat comes down with the next beat; other toasts stay', () => {
+    const { flow, host } = stuckTrio();
+    let cleared = 0;
+    host.untoast = () => { cleared += 1; };
+    flow.cardAction('amend0');
+    flow.command('R');
+    assert.equal(cleared, 1, '"Z now puts the old take back" is no longer true');
+    flow.command('W');
+    assert.equal(cleared, 1, 'nothing to take down');
+    // Role A walks into the shut door with the whole cast on stage: a flub, named, and gone
+    // again on the next beat, on Hold and on Undo.
+    flow.command('retake');
+    play(flow, ['R', 'R']);
+    assert.match(host.toasts.at(-1), /^Role A flubbed: the .+ door was shut · Z takes it back$/);
+    flow.command('W');
+    assert.equal(cleared, 2);
+    play(flow, ['undo', 'undo', 'R']);
+    assert.match(host.toasts.at(-1), /^Role A flubbed/);
+    flow.command('undo');
+    assert.equal(cleared, 3);
+    // A refusal is not about a beat: it is left to time out.
+    flow.command('prev');
+    flow.command('W');
+    assert.equal(cleared, 3);
+    // A host without the method is fine.
+    delete host.untoast;
+    play(flow, ['retake', 'R', 'R', 'W']);
   });
 
   test('an interrupted amendment is restored, and a number on the between-takes card works', () => {

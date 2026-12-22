@@ -35,6 +35,8 @@ const AMEND = /^amend([0-3])$/;
 function snapshotOf(session) {
   const snapshot = { recorded: session.recorded, live: session.live };
   if (session.amending !== null) snapshot.amend = session.amending;
+  // The unfinished take that is set aside while an earlier role is re-recorded.
+  if (session.pending) snapshot.pending = session.pending;
   return snapshot;
 }
 
@@ -227,6 +229,8 @@ export class PlayFlow {
     this.discarded = null;
     // After an amended take, Undo at the first beat of the role that follows goes back into it.
     this.back = null;
+    // True while the toast on screen is about the beat just played (see clearBeatToast).
+    this.beatToast = false;
     this.paused = false;
     this.run = null;
     this.cardUp = false;
@@ -407,9 +411,15 @@ export class PlayFlow {
     const notes = [];
     let direction = '';
     if (first) direction = level.direction;
-    if (!first && amended !== null) {
+    const amending = first ? session.amending : null;
+    if (amending !== null) {
+      // A rehearsal restored in the middle of a re-recorded take (X09).
+      notes.push(`You were re-recording Role ${roleStyle(amending).letter}. The other takes replay beside you.`);
+    } else if (!first && amended !== null) {
       // Back from re-recording an earlier role: say that it is kept, and whose turn it is.
       notes.push(`Role ${roleStyle(amended).letter}'s new take is in. ${role - taped > 1 || taped > 0 ? 'Every take so far replays' : 'It replays'} beside you.`);
+      // The take that was set aside for it is back, beats and all (X02).
+      if (session.beat > 0) notes.push(`Role ${roleStyle(role).letter}'s take is back where you left it, at beat ${session.beat + 1}.`);
     } else if (first && taped > 0) {
       notes.push(`Role${many ? 's' : ''} ${listLetters(taped)} ${many ? 'are' : 'is'} already on tape. You can't re-record ${many ? 'them' : 'it'}, but you can get in ${many ? 'their' : 'its'} way.`);
       notes.push(`Once the curtain is up, Watch tapes${this.control(' (T)', '')} plays ${many ? 'them' : 'it'} alone; the floor lines show where ${many ? 'they go' : 'it goes'}.`);
@@ -424,6 +434,8 @@ export class PlayFlow {
       taped,
       takeNo: role - taped + 1,
       takeTotal: level.roles - taped,
+      // True when the card opens on a take that re-records a role: it is not "take n of m".
+      rerecord: amending !== null,
       label: this.label,
       title: level.title,
       direction,
@@ -544,9 +556,10 @@ export class PlayFlow {
     this.lastPressAt = this.clock.now();
     this.discarded = null;
     this.back = null;
+    this.clearBeatToast();
     this.host.move(session.state, events, this.tweenMs);
     this.playEvents(events, session.liveRole, action);
-    this.noteShutDoor(events, session.states[session.beat - 1]);
+    this.noteBlocked(events, session.states[session.beat - 1], session.state);
     this.describeBeat(events, session.states[session.beat - 1]);
     this.host.progress();
     this.host.sync();
@@ -557,6 +570,7 @@ export class PlayFlow {
     const session = this.session;
     if (session.status !== 'playing') return;
     const from = session.beat;
+    this.clearBeatToast();
     session.hold();
     this.discarded = null;
     this.back = null;
@@ -684,6 +698,8 @@ export class PlayFlow {
       crossed = true;
       this.discarded = null;
       toast = `Role ${roleStyle(amending).letter} keeps its earlier take`;
+      // The take that was set aside for the re-recording is live again (X02).
+      if (before.status === 'playing' && before.beat > 0) toast += ` · Role ${roleStyle(before.liveRole).letter} is back at beat ${before.beat + 1}`;
     } else if (this.back && before.beat === 0 && before.liveRole === this.back.role) {
       // Undo straight after an amended take was recorded: back to its last beat.
       next = createSession(this.level, this.back);
@@ -743,17 +759,27 @@ export class PlayFlow {
       return;
     }
     const snapshot = snapshotOf(session);
+    const was = { role: session.liveRole, amending: session.amending, beat: session.beat, unfinished: session.status === 'playing' };
     session.amend(role);
     this.discarded = { ...snapshot, role };
     this.back = null;
-    this.settle(session, { sound: 'clapper', toast: `Re-recording Role ${letter} · the other takes are kept · ${this.control('Z', 'Undo')} now puts the old take back` });
+    // What becomes of a take that was under way is said, not left to be found out (X02): a
+    // role's first take is set aside and comes back; a re-recording that was not finished
+    // is dropped and that role keeps the take it had.
+    let kept = 'the other takes are kept';
+    if (was.unfinished && was.beat > 0) {
+      kept = was.amending === null
+        ? `the other takes are kept, and Role ${roleStyle(was.role).letter}'s unfinished take comes back afterwards`
+        : `Role ${roleStyle(was.role).letter} keeps its earlier take, like the others`;
+    }
+    this.settle(session, { sound: 'clapper', toast: `Re-recording Role ${letter} · ${kept} · ${this.control('Z', 'Undo')} now puts the old take back`, passing: true });
   }
 
   /**
    * Puts a session on stage after a rehearsal command: whatever was running stops, cards
    * come down and play goes on from where the session stands.
    */
-  settle(next, { glide = false, sound, toast = '' }) {
+  settle(next, { glide = false, sound, toast = '', passing = false }) {
     this.stop();
     this.cardUp = false;
     this.guarding = false;
@@ -769,7 +795,12 @@ export class PlayFlow {
     else this.host.snap(next.state);
     this.host.curtain(1, this.reduced ? 120 : 320);
     this.host.sound(sound);
-    if (toast) this.host.toast(toast);
+    if (!toast) this.clearBeatToast();
+    this.beatToast = false;
+    if (toast) {
+      this.host.toast(toast);
+      this.beatToast = passing;
+    }
     // A plain step back has no toast: say where the take now stands (W10).
     else if (next.status === 'playing') this.host.announce(`Back to beat ${next.beat + 1} of ${this.level.beats}.`);
     this.host.progress();
@@ -779,7 +810,21 @@ export class PlayFlow {
 
   refuse(toast) {
     this.host.sound('bump');
-    if (toast) this.host.toast(toast);
+    if (toast) {
+      this.host.toast(toast);
+      this.beatToast = false;
+    }
+  }
+
+  /**
+   * Takes down a toast that was only true of the beat before (a flub that was named, or
+   * "Undo now puts the old take back"), so that it does not hang over the beats that follow
+   * and say something that no longer holds (X10).
+   */
+  clearBeatToast() {
+    if (!this.beatToast) return;
+    this.beatToast = false;
+    this.host.untoast?.();
   }
 
   /* ---------------------------------------------------- end of a take */
@@ -809,7 +854,7 @@ export class PlayFlow {
       if (this.run.skipping) break;
       this.host.move(frame.state, frame.events, this.tweenMs);
       this.playEvents(frame.events, session.liveRole, 'W');
-      this.noteShutDoor(frame.events, session.states[frame.beat - 1]);
+      this.noteBlocked(frame.events, session.states[frame.beat - 1], frame.state);
       this.playhead = frame.beat;
       this.host.sync();
       yield frame.events.length ? 150 : 50;
@@ -964,7 +1009,7 @@ export class PlayFlow {
     const steps = replay.steps - tapeSteps(level);
     const list = ribbonKinds(level).map((kind) => {
       if (kind === 'improv') return { kind, earned: true, name: 'Improv', note: 'This scene only works when a tape flubs. You made it happen.' };
-      if (kind === 'clean') return { kind, earned: ribbons.clean, name: 'Clean', note: ribbons.clean ? 'Not a single flub.' : 'Solve it with no flubs.' };
+      if (kind === 'clean') return { kind, earned: ribbons.clean, name: 'Clean', note: ribbons.clean ? 'Not a single flub.' : this.flubNote(replay) };
       return { kind, earned: ribbons.brisk, name: 'Brisk', note: ribbons.brisk ? `Par ${par} or under.` : `Use ${par} moves or fewer. Waits are free; a bump counts.` };
     });
     return {
@@ -974,6 +1019,21 @@ export class PlayFlow {
       ribbons: list,
       last: this.isLast,
     };
+  }
+
+  /**
+   * Why Clean was missed: the first blocked move of the final run, by role and beat, and
+   * what to do about it (X05). A flub is any move that is blocked on opening night.
+   */
+  flubNote(replay) {
+    for (let beat = 0; beat < replay.events.length; beat += 1) {
+      const event = replay.events[beat].find((e) => e.type === 'flub');
+      if (event) {
+        const more = replay.flubs > 1 ? `, the first of ${replay.flubs} flubs` : '';
+        return `Role ${roleStyle(event.role).letter} was blocked on beat ${beat + 1}${more}: ${this.blocker(event, replay.states[beat], replay.states[beat + 1])}. A blocked move is a flub: wait there instead.`;
+      }
+    }
+    return 'Solve it with no flubs.';
   }
 
   /* ---------------------------------------------------- tape preview */
@@ -1048,14 +1108,57 @@ export class PlayFlow {
   }
 
   /**
-   * A replaying role that walks into a shut door is the flub players do not see coming, so
-   * it gets a line of its own on screen (sixth review, W09).
+   * What stopped a blocked move, in words: "the blue circle door was shut", "a wall was in
+   * the way", "Role B was in the way", "a crate was in the way".
+   * @param {object} event a flub or bump event
+   * @param {object} before the state the beat started from
+   * @param {object} [after] the state the beat ended in
    */
-  noteShutDoor(events, before) {
+  blocker(event, before, after = before) {
+    const colour = this.shutDoor(event, before);
+    if (colour) return `the ${DOOR_STYLES[colour].name} door was shut`;
+    if (!event.to) return 'the way was blocked';
+    const [x, y] = event.to;
+    if (tileAt(this.level, x, y) === '#') return 'a wall was in the way';
+    const here = (list) => list.findIndex((thing) => thing.x === x && thing.y === y);
+    let actor = after ? here(after.actors) : -1;
+    if (actor < 0 && before) actor = here(before.actors);
+    if (actor >= 0 && actor !== event.role) return `Role ${roleStyle(actor).letter} was in the way`;
+    return 'a crate was in the way';
+  }
+
+  /**
+   * Says on screen why a blocked move counts, at the beat it happens (W09, X05). The rule
+   * (PRD 4.3): a blocked move is a flub in the run opening night will play. So:
+   * - a replaying role that walks into a shut door is named, tapes included (W09);
+   * - a replaying role of the player's own that is blocked by anything else is named too;
+   * - the live role's blocked move, once the whole cast is on stage, is a flub, and the line
+   *   says that Undo takes it back (the hint of a1s4 gives the rule);
+   * - before that it is a free bump, except into a wall: no later role can move a wall, so
+   *   the line warns that it will be a flub.
+   * A tape stopped by an actor or a crate is the point of Act III and gets no line. In a
+   * tape scene flubs cost nothing (there is no Clean ribbon), so only the shut-door line of
+   * W09 is shown there.
+   * One line a beat: the first that applies.
+   */
+  noteBlocked(events, before, after = before) {
+    const session = this.session;
+    const live = session.liveRole;
+    const undo = this.control('Z', 'Undo');
+    // Whether a flub costs the player anything in this scene.
+    const counts = !this.level.improv;
     for (const event of events) {
-      const colour = event.type === 'flub' ? this.shutDoor(event, before) : null;
-      if (colour) {
-        this.host.toast(`Role ${roleStyle(event.role).letter} flubbed: the ${DOOR_STYLES[colour].name} door was shut`);
+      let line = '';
+      if (event.type === 'flub') {
+        const letter = roleStyle(event.role).letter;
+        if (event.role === live) line = counts ? `Role ${letter} flubbed: ${this.blocker(event, before, after)} · ${undo} takes it back` : '';
+        else if ((counts && event.role >= session.locked) || this.shutDoor(event, before)) line = `Role ${letter} flubbed: ${this.blocker(event, before, after)}`;
+      } else if (counts && event.type === 'bump' && event.to && tileAt(this.level, event.to[0], event.to[1]) === '#') {
+        line = `Blocked by a wall: on opening night that will be a flub · ${undo} takes it back`;
+      }
+      if (line) {
+        this.host.toast(line);
+        this.beatToast = true;
         return;
       }
     }

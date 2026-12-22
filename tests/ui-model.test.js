@@ -122,13 +122,20 @@ test('beatTrackModel shows recorded, live and waiting rows', () => {
 
 test('beatTrackModel marks a live bump and follows an explicit playhead', () => {
   const level = parseLevel({ id: 't', beats: 4, map: ['####', '#1x#', '####'] });
+  // Role A of two, alone on stage: a blocked move is a bump.
+  const pair = createSession(parseLevel({ id: 'p', beats: 4, map: ['####', '#1x#', '#2x#', '####'] }));
+  pair.act('L');
+  pair.act('R');
+  const rows = beatTrackModel({
+    roles: 1, beats: 4, liveRole: 0, recorded: [], live: pair.live, events: pair.events,
+  });
+  assert.deepEqual(rows[0].cells.map((c) => c.kind), ['bump', 'move', 'empty', 'empty']);
+  // The whole cast on stage (here a cast of one): the same move is a flub (X05).
   const session = createSession(level);
   session.act('L');
   session.act('R');
-  const rows = beatTrackModel({
-    roles: 1, beats: 4, liveRole: 0, recorded: [], live: session.live, events: session.events,
-  });
-  assert.deepEqual(rows[0].cells.map((c) => c.kind), ['bump', 'move', 'empty', 'empty']);
+  const whole = beatTrackModel({ roles: 1, beats: 4, liveRole: 0, recorded: [], live: session.live, events: session.events });
+  assert.deepEqual(whole[0].cells.map((c) => c.kind), ['flub', 'move', 'empty', 'empty']);
   const replay = replayFrames(level, ['LRWW']);
   const all = beatTrackModel({ roles: 1, beats: 4, liveRole: -1, recorded: ['LRWW'], events: replay.events, playhead: 1 });
   assert.equal(all[0].status, 'recorded');

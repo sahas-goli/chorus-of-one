@@ -317,6 +317,12 @@ export class PlayScreen {
     }, 2200);
   }
 
+  /** Takes the toast down at once: what it said was about a beat that has passed (X10). */
+  untoast() {
+    clearTimeout(this.toastTimer);
+    $('toast').hidden = true;
+  }
+
   /* ------------------------------------------------------------- cards */
 
   /**
@@ -333,6 +339,8 @@ export class PlayScreen {
     this.overlay.classList.toggle('wide', kind === 'act' || (kind === 'take' && Boolean(info.first)));
     this.overlay.classList.toggle('free', kind === 'result');
     const docked = kind === 'stuck';
+    // Room that was made for a result card on a phone is given back with the card.
+    $('screen-play').removeAttribute('data-result');
     this.dock.hidden = !docked;
     $('screen-play').toggleAttribute('data-docked', docked);
     this.dock.innerHTML = docked ? this.stuckCardHtml(info) : '';
@@ -376,17 +384,57 @@ export class PlayScreen {
       // column when it fits there, so the final pose on the stage stays in view.
       const track = document.querySelector('#screen-play .track-panel').getBoundingClientRect();
       const controls = document.querySelector('#screen-play .controls').getBoundingClientRect();
-      const beside = card.classList.contains('card-result') && track.left >= stage.right
+      const play = $('screen-play');
+      const result = card.classList.contains('card-result');
+      const place = (top, left) => {
+        card.style.top = `${top}px`;
+        card.style.left = `${left}px`;
+      };
+      // A phone that made room for the card below the beat track (see below) keeps it there.
+      if (play.hasAttribute('data-result')) {
+        if (result && vw <= 639) {
+          play.style.setProperty('--result-h', `${h}px`);
+          place(vh - h - 8, Math.max(8, (vw - w) / 2));
+          return;
+        }
+        play.removeAttribute('data-result');
+      }
+      const beside = result && track.left >= stage.right
         && controls.top - track.bottom >= h + 16 && track.width >= w;
       if (beside) {
         card.style.top = `${track.bottom + (controls.top - track.bottom - h) / 2}px`;
         card.style.left = `${track.left + (track.width - w) / 2}px`;
         return;
       }
-      if (card.classList.contains('card-result')) {
+      if (result && vw <= 639 && track.top >= stage.bottom - 1) {
+        // On a phone the beat track is under the stage, and the card must cover neither the
+        // actors nor the status line and the track (seventh review, X04). When the stage
+        // has a clear place for it, it goes there. When it has none, the control row, the
+        // hint and the stage direction (none of them of use on this card) give up their
+        // room: the stage is drawn smaller and the card stands below the track.
+        const above = { left: 0, top: 0, right: vw, bottom: stage.top - 6 };
+        const spot = placeClear({ w, h, vw, vh: track.top, stage, avoid: [...this.actorRects(), above] });
+        if (spot.clear && spot.top + h <= track.top) {
+          place(spot.top, spot.left);
+          return;
+        }
+        play.setAttribute('data-result', '');
+        // The card may be lower in this place (see styles.css), so it is measured again.
+        const low = card.offsetHeight;
+        play.style.setProperty('--result-h', `${low}px`);
+        const stageNow = $('stage-wrap').getBoundingClientRect();
+        const trackNow = document.querySelector('#screen-play .track-panel').getBoundingClientRect();
+        if (trackNow.top >= stageNow.bottom - 1 && trackNow.bottom <= vh - low - 8) {
+          place(vh - low - 8, Math.max(8, (vw - w) / 2));
+          this.dirty = true;
+          return;
+        }
+        // No room even so (a very short window): as before, the card only keeps off the actors.
+        play.removeAttribute('data-result');
+      }
+      if (result) {
         // Otherwise it goes where it covers nobody: the actors on their marks are the
-        // picture the player worked for (sixth review, W08). On a phone that can mean
-        // lying partly over the beat track below the stage.
+        // picture the player worked for (sixth review, W08).
         const spot = placeClear({ w, h, vw, vh, stage, avoid: this.actorRects() });
         card.style.top = `${spot.top}px`;
         card.style.left = `${spot.left}px`;
@@ -418,7 +466,7 @@ export class PlayScreen {
           <p class="slate-scene">${escapeHtml(info.label)}</p>
           <p class="slate-title">${escapeHtml(info.title)}</p>
           <div class="slate-row">
-            <p class="slate-take"><span>Take</span> ${info.takeNo}<small> of ${info.takeTotal}</small></p>
+            <p class="slate-take${info.rerecord ? ' slate-again' : ''}">${info.rerecord ? '<span>Take</span> again' : `<span>Take</span> ${info.takeNo}<small> of ${info.takeTotal}</small>`}</p>
             <div class="slate-role" style="--role:${style.colour}">
               <canvas class="slate-avatar" width="44" height="44"></canvas>
               <p><span>Role ${style.letter}</span>${escapeHtml(style.name)}</p>
@@ -460,7 +508,7 @@ export class PlayScreen {
     return `<div class="card-stuck" role="group" aria-labelledby="stuck-title">
         <div class="stuck-text">
           <h3 id="stuck-title">The scene isn't working yet</h3>
-          <p class="stuck-why">${escapeHtml(info.why)} <span class="stuck-advice">${escapeHtml(info.advice)}</span></p>
+          <p class="stuck-why">${escapeHtml(info.why)} <span class="stuck-advice">${escapeHtml(info.advice)}</span>${info.amend.length ? ' <span class="stuck-keep">Re-record one role: the rest are kept.</span>' : ''}</p>
           ${nudge}
         </div>
         <div class="card-buttons">
@@ -468,7 +516,7 @@ export class PlayScreen {
           ${info.amend.length
     ? button('retake', `Retake Role ${info.liveLetter}`, 'Retake', `Clear Role ${info.liveLetter}'s take and run it again`)
     : button('retake', 'Retake', 'Retake', 'Clear this take and run it again')}
-          ${info.amend.map(({ role, letter }) => button(`amend${role}`, `Re-record Role ${letter}`, `Redo ${letter}`, `Record Role ${letter} again (${role + 1}). Every other take is kept and replays around you`)).join('')}
+          ${info.amend.map(({ role, letter }) => button(`amend${role}`, `Re-record Role ${letter}`, `Re-record ${letter}`, `Record Role ${letter} again (${role + 1}). Every other take is kept and replays around you`)).join('')}
           ${info.nudgeButton ? button('nudge', info.nudgeButton, info.nudges.length ? 'Nudge 2' : info.nudgeButton === 'Show the nudge' ? 'Nudge' : 'Nudge?', 'Show a pointer for this scene', ' btn-help') : ''}
           ${info.canSkip ? button('skip', info.skipButton, 'Skip', 'Open the next scene and leave this one unsolved', ' btn-help') : ''}
         </div>

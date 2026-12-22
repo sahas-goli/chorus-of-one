@@ -292,6 +292,7 @@ async function main() {
       await p6.waitForSelector('#screen-title:not([hidden])');
       assert.match(await p6.locator('#btn-play').textContent(), /Continue/);
       await open(p6, billing, { keep: true });
+      assert.match(await p6.locator('.card-take').textContent(), /Take\s*again.*You were re-recording Role A\. The other takes replay beside you\./s, 'X09: the card of a restored re-recording says so');
       await p6.keyboard.press('Enter');
       await waitPhase(p6, 'play');
       const back = await state(p6);
@@ -314,15 +315,26 @@ async function main() {
       await press(p6, duet.solution[1].slice(0, 1));
       await p6.click('.track-row:nth-child(1) .role-pick');
       await p6.waitForFunction(() => window.__chorus.state().amending === 0);
+      // X02: the take that was under way is kept, and the line on screen says so.
+      await toast("^Re-recording Role A · the other takes are kept, and Role B's unfinished take comes back afterwards");
       assert.equal(await p6.locator('.track-row:nth-child(2) .role-pick:not([hidden])').count(), 0, 'W01: a role with no take cannot be picked');
+      // The review's steps: one beat, then Undo twice. Role B is back with its beat.
+      await press(p6, duet.solution[0].slice(0, 1));
+      await p6.keyboard.press('z');
+      await p6.keyboard.press('z');
+      await p6.waitForFunction(() => window.__chorus.state().amending === null);
+      assert.deepEqual([(await state(p6)).liveRole, (await state(p6)).beat], [1, 1], 'X02: undo out of the re-recording brings the unfinished take back');
+      await toast('^Role A keeps its earlier take · Role B is back at beat 2');
+      await p6.keyboard.press('1');
+      await p6.waitForFunction(() => window.__chorus.state().amending === 0);
       await press(p6, duet.solution[0]);
       await cardUp(p6);
-      assert.match(await p6.locator('.card-take').textContent(), /Role A's new take is in\./);
+      assert.match(await p6.locator('.card-take').textContent(), /Role A's new take is in\..*Role B's take is back where you left it, at beat 2\./);
       await p6.keyboard.press('Enter');
       await waitPhase(p6, 'play');
       await p6.waitForTimeout(150);
-      assert.deepEqual([(await state(p6)).amending, (await state(p6)).liveRole, (await state(p6)).beat], [null, 1, 0]);
-      await press(p6, duet.solution[1]);
+      assert.deepEqual([(await state(p6)).amending, (await state(p6)).liveRole, (await state(p6)).beat], [null, 1, 1], 'X02: the unfinished take is live again after the re-recording');
+      await press(p6, duet.solution[1].slice(1));
       await p6.waitForFunction(() => window.__chorus.state().status === 'solved');
       await p6.evaluate(() => window.__chorus.skip());
       await waitPhase(p6, 'result');
@@ -392,12 +404,60 @@ async function main() {
       watch(m6);
       await m6.goto(base);
       await m6.waitForSelector('#screen-title:not([hidden])');
-      for (const def of LEVELS) {
-        assert.deepEqual(await covered(m6, def), { hit: 0, inside: true }, `W08: ${def.id} at 390x844: the Bravo card covers nobody`);
-        if (def.id === order.id) {
-          assert.ok(await reachable(m6, '.card-result [data-act="next"]'));
-          await m6.waitForTimeout(500);
-          await shot(m6, 'mobile-bravo-clear');
+      // X04: on a phone the card covers neither the status line nor a row of the beat track,
+      // the stage is still drawn at a size that can be read, and the way on can be pressed.
+      const offTrack = (page) => page.evaluate(() => {
+        const el = document.querySelector('.card-result');
+        const top = parseFloat(el.style.top);
+        const card = { top, bottom: top + el.offsetHeight };
+        const track = document.querySelector('#screen-play .track-panel').getBoundingClientRect();
+        const stage = document.getElementById('stage-wrap').getBoundingClientRect();
+        return { clear: card.bottom <= track.top + 1 || card.top >= track.bottom - 1, stacked: track.top >= stage.bottom - 1, stage: Math.round(stage.height) };
+      });
+      for (const [width, height] of [[390, 844], [360, 640]]) {
+        await m6.setViewportSize({ width, height });
+        await m6.waitForTimeout(150);
+        for (const def of LEVELS) {
+          assert.deepEqual(await covered(m6, def), { hit: 0, inside: true }, `W08: ${def.id} at ${width}x${height}: the Bravo card covers nobody`);
+          const track = await offTrack(m6);
+          assert.ok(track.clear && track.stacked, `X04: ${def.id} at ${width}x${height}: the Bravo card is clear of the status line and the beat track`);
+          assert.ok(track.stage >= 150, `X04: ${def.id} at ${width}x${height}: the stage keeps ${track.stage}px`);
+          assert.ok(await reachable(m6, '.card-result [data-act="next"]'), `X04: ${def.id} at ${width}x${height}: Next can be pressed`);
+          if (def.id === order.id && width === 390) {
+            await m6.waitForTimeout(500);
+            await shot(m6, 'mobile-bravo-clear');
+          }
+        }
+      }
+      // The room made for the card is given back when the card goes.
+      await m6.evaluate((id) => window.__chorus.loadScene(id, { fresh: true }), first.id);
+      assert.equal(await m6.evaluate(() => document.getElementById('screen-play').hasAttribute('data-result')), false, 'X04: a new scene has its control row back');
+
+      // X03: on a phone the failed card says what its "Re-record" buttons do and names them
+      // in full, in the scene with the most roles to record, and nothing is clipped.
+      const most = [...LEVELS].sort((x, y) => (roles(y) - givenOf(y)) - (roles(x) - givenOf(x)))[0];
+      for (const [width, height] of [[390, 844], [360, 640]]) {
+        await m6.setViewportSize({ width, height });
+        await open(m6, most);
+        await m6.touchscreen.tap(width / 2, height / 2);
+        await waitPhase(m6, 'play');
+        for (let take = givenOf(most); take < roles(most); take += 1) {
+          await m6.tap('#btn-hold');
+          if (take < roles(most) - 1) await nextTake(m6);
+        }
+        await m6.waitForSelector('.card-stuck');
+        const names = await m6.locator('.card-stuck [data-act^="amend"] .short').evaluateAll((els) => els.filter((el) => el.offsetWidth > 0).map((el) => el.textContent));
+        assert.equal(names.length, roles(most) - givenOf(most) - 1, `X03: one button for each other role at ${width}x${height}`);
+        for (const name of names) assert.match(name, /^Re-record [A-D]$/, 'X03: the phone label is "Re-record B", not "Redo B"');
+        const keep = m6.locator('.card-stuck .stuck-keep');
+        assert.ok(await keep.isVisible(), `X03: the sentence about the other takes is on the phone card at ${width}x${height}`);
+        assert.equal(await keep.textContent(), 'Re-record one role: the rest are kept.');
+        await dockedClear(m6, `X03 at ${width}x${height}`);
+        const boxes = await m6.locator('.card-stuck .btn').evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, bottom: b.bottom, height: b.height, clipped: el.scrollWidth > el.clientWidth + 1 }; }));
+        for (const box of boxes) assert.ok(box.left >= 0 && box.right <= width + 0.5 && box.bottom <= height + 0.5 && box.height >= 39.5 && !box.clipped, `X03: every button of the card is whole at ${width}x${height}`);
+        if (width === 390) {
+          await m6.waitForTimeout(400);
+          await shot(m6, 'mobile-re-record');
         }
       }
       // W11: the phone Scenes page. A rehearsal is left in a solved scene, so its card carries

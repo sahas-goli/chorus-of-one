@@ -655,6 +655,9 @@ canvas.thumb { width: 100%; height: 64px; }
 .card-stuck .btn { min-height: 44px; padding: 0.3em 0.85em; font-size: 0.92rem; white-space: nowrap; }
 .btn-help { border-style: dashed; border-color: var(--gold); color: var(--gold-bright); }
 .card-stuck .short { display: none; }
+/* Where the advice line has no room (phones), one short sentence still says what the
+   "Re-record" buttons do (X03). */
+.stuck-keep { display: none; }
 /* While the card is docked the stage keeps at least its minimum height; the card gives way
    and scrolls if it has to. */
 .screen-play[data-docked] { grid-template-rows: auto minmax(150px, 1fr) minmax(0, auto) auto auto; }
@@ -737,6 +740,8 @@ canvas.thumb { width: 100%; height: 64px; }
 .role-pick:hover { background: rgba(255, 243, 196, 0.1); }
 .role-pick:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
 .track-row[data-pick] .role-letter { outline: 1.5px dashed var(--cream); outline-offset: 1px; }
+/* The whole row head is the tap target, so it is drawn as one: a faint raised chip (X07). */
+.track-row[data-pick] .track-role { border-radius: 6px; background: rgba(255, 243, 196, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 243, 196, 0.3); }
 .track-avatar { flex: none; width: 28px; height: 28px; }
 .role-letter {
   flex: none;
@@ -937,6 +942,7 @@ canvas.thumb { width: 100%; height: 64px; }
 }
 .slate-take { font: 800 1.9rem/1 var(--sans); }
 .slate-take span { display: block; color: #b9b6c4; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 3px; }
+.slate-take.slate-again { font-size: 1.35rem; }
 .slate-take small { color: #b9b6c4; font-size: 0.85rem; font-weight: 600; }
 .slate-role { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .slate-role p span { display: block; color: var(--role); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -1128,9 +1134,32 @@ canvas.thumb { width: 100%; height: 64px; }
   .card-stuck h3 { font-size: 1rem; }
   .stuck-why, .stuck-nudge { font-size: 0.82rem; }
   .stuck-advice, .card-stuck .long { display: none; }
-  .card-stuck .short { display: inline; }
+  .card-stuck .short, .stuck-keep { display: inline; }
   .card-stuck .card-buttons { gap: 5px; flex-wrap: nowrap; }
   .card-stuck .btn { flex: 0 1 auto; min-width: 0; padding-inline: 0.6em; font-size: 0.84rem; }
+}
+/* Phones: when the Bravo card has no clear place on the stage it stands below the beat
+   track, in the room of the control row, the hint and the stage direction (X04). The script
+   sets --result-h to the card's height. */
+@media (max-width: 639px) {
+  .screen-play[data-result] { padding-bottom: calc(var(--result-h, 0px) + 12px); }
+  .screen-play[data-result] .controls,
+  .screen-play[data-result] .hints,
+  .screen-play[data-result] .direction,
+  .screen-play[data-result] .tape-tools { display: none; }
+}
+@media (max-width: 639px) and (max-height: 700px) {
+  /* A short phone has no room to spare below the track. The scene's name is in the bar at
+     the top already. */
+  .card-result .card-eyebrow { display: none; }
+  .screen-play[data-result] .card-result { padding-top: 8px; }
+  .screen-play[data-result] .card-result .link-btn { min-height: 40px; }
+  .screen-play[data-result] .awards { margin: 4px 0 6px; }
+  /* Two ribbons stand side by side here, so the card stays low enough for four roles. */
+  .screen-play[data-result] .awards:not(.single) { grid-template-columns: 1fr 1fr; gap: 5px; }
+  .screen-play[data-result] .awards:not(.single) .award { padding: 3px 5px; gap: 0 5px; align-items: start; }
+  .screen-play[data-result] .awards:not(.single) .rosette { width: 24px; height: 32px; }
+  .screen-play[data-result] .awards:not(.single) .award-note { font-size: 0.68rem; line-height: 1.2; }
 }
 /* Short portrait phones: the stage direction makes room while the card is docked. */
 @media (max-width: 639px) and (max-height: 700px) {
@@ -1255,7 +1284,7 @@ canvas.thumb { width: 100%; height: 64px; }
   .card-stuck h3 { font-size: 0.98rem; }
   .stuck-why, .stuck-nudge { font-size: 0.78rem; line-height: 1.28; }
   .stuck-advice, .card-stuck .long { display: none; }
-  .card-stuck .short { display: inline; }
+  .card-stuck .short, .stuck-keep { display: inline; }
   .card-stuck .card-buttons { justify-content: flex-start; flex-wrap: nowrap; gap: 4px; }
   .card-stuck .btn { flex: 0 1 auto; min-width: 0; font-size: 0.8rem; padding-inline: 0.6em; }
   .finale-text { inset: 44px 0 auto; gap: 0; }
@@ -1319,3 +1348,8 @@ html[data-motion="reduced"] *::after {
 /* Six buttons (three roles to record, a nudge on offer and Skip scene) do not fit one row on
    a phone, so there the row wraps and the last button goes below. */
 .card-stuck .card-buttons:has(> :nth-child(6)) { flex-wrap: wrap; }
+/* "Re-record B" is longer than the "Redo B" it replaced (X03): on a narrow phone five
+   buttons wrap as well. */
+@media (max-width: 639px) {
+  .card-stuck .card-buttons:has(> :nth-child(5)) { flex-wrap: wrap; }
+}

@@ -64,7 +64,7 @@ Every scene has `nudge` and `nudge2` in `tools/design/draft.mjs` (the builder co
 
 Nudges are claims about the scene, so `tests/levels.test.js` ("nudges (PRD 4.7)") checks each one against the stored solution: who is first through a door, which beat a tape flubs on, where the crate ends, how many steps a role needs, and so on. Change a map and the nudge that no longer holds fails a test.
 
-The interface offers the first nudge after two failed curtains in a scene and "Skip scene" after four (PRD 4.7). Two scenes also have `hintTouch`, a twin of a hint that names keys (a1s1, a1s3), shown when the player is on a touch screen.
+The interface offers the first nudge after two failed curtains in a scene and "Skip scene" after four (PRD 4.7). Three scenes also have `hintTouch`, a twin of a hint that names keys (a1s1, a1s3, a1s5), shown when the player is on a touch screen.
 
 | id | Nudge | Stronger nudge |
 |---|---|---|
@@ -114,7 +114,7 @@ Ideas tried for these four and dropped: a plate in the path of a line of walkers
 - **Tailgating.** A doorway stays passable for the beat its occupant leaves and roles move in order, so a higher-numbered role can step in as a lower-numbered one steps out. Taught in a1s5 (doorway) and a2s4 (order); used in a3s4; the whole of the puzzle in a2s8 (The Lead cannot follow, so The Lead goes first) and a3s9 (the one at the front has to be last); defeated on purpose in a1s6 (beats), a2s3 (the one left outside is the lower-numbered role), a2s6 (the crate has to reach the plate before The Fool can get out) and a3s7 (two doors).
 - **Crates cannot start on plates** in the legend, so no door starts open. a3s4 gets a working door from a second tape; a3s5's tape is the one tape that bumps when left alone, and its direction says it was recorded with the doors propped open.
 - **A plate does not care what stands on it, or for how long.** A crate pushed over a plate opens the door while it is there (a2s7), and a tape that is stopped on a plate holds it down until it moves (a3s8). A body does the same, so a role can hold a plate and step onto a mark beside it at the last beat: maps that want the crate on a plate keep the marks away from it or put the crate ahead of the pusher in a corridor, where nobody can get past it.
-- **The live role's bumps are free**, so a player can lean on a key against an echo instead of timing a step. a2s4 is built so that leaning fails.
+- **The live role's bumps are free until the whole cast is on stage.** In an earlier role's take a player can lean on a key against a shut door or an echo; a2s4 is built so that leaning fails. In the last role's take, and on opening night, every blocked move is a flub and costs the Clean ribbon (PRD 4.3). No stored solution has a blocked move by a role the player records; a test checks it.
 
 ## QA findings addressed here
 

@@ -16,7 +16,7 @@ const RENAMED_SINCE_V1 = Object.freeze({ a3s8: 'a3s10' });
 /**
  * @returns {{version: number,
  *   solved: Record<string, {clean: boolean, improv: boolean, brisk: boolean, steps: number|null}>,
- *   progress: {id: string, recorded: string[], live: string, amend?: number}|null,
+ *   progress: {id: string, recorded: string[], live: string, amend?: number, pending?: string}|null,
  *   skipped: Record<string, true>,
  *   help: Record<string, {fails: number, shown: number}>,
  *   settings: {muted: boolean, reducedMotion: boolean|null, unlockAll: boolean, seenControls: boolean}}}
@@ -43,6 +43,8 @@ function readProgress(raw) {
   const progress = { id: raw.id, recorded: [...raw.recorded], live: raw.live };
   // The role being re-recorded beside the others, when the rehearsal stopped in such a take.
   if (Number.isInteger(raw.amend) && raw.amend >= 0) progress.amend = raw.amend;
+  // The unfinished take that was set aside for it, to be picked up again afterwards.
+  if (typeof raw.pending === 'string' && raw.pending) progress.pending = raw.pending;
   return progress;
 }
 
@@ -163,6 +165,7 @@ export function setProgress(save, id, progress) {
   if (!progress) return { ...save, progress: null };
   const kept = { id, recorded: [...progress.recorded], live: progress.live };
   if (Number.isInteger(progress.amend)) kept.amend = progress.amend;
+  if (typeof progress.pending === 'string' && progress.pending) kept.pending = progress.pending;
   return { ...save, progress: kept };
 }
 

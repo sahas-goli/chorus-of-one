@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { MAX_HEIGHT, MAX_ROLES, MAX_WIDTH, parseLevel } from '../src/core/level.js';
 import { WAIT, countSteps, runTake, verifySolution } from '../src/core/sim.js';
+import { replayFrames } from '../src/core/session.js';
 import { LEVELS } from '../src/levels.js';
 import { dsolve } from '../tools/design/dsolve.mjs';
 import { solve } from '../tools/solver.mjs';
@@ -413,7 +414,7 @@ describe('nudges (PRD 4.7)', () => {
   });
 
   test('a hint that names keys has a touch twin that does not', () => {
-    const keys = /Arrow keys|WASD|\bSpace\b|\b[A-Z] (goes|holds|takes|waits|undoes)\b/;
+    const keys = /Arrow keys|WASD|\bSpace\b|\b[A-Z] (goes|holds|takes|waits|undoes)\b|\b[Pp]ress (its number|\d)/;
     for (const def of LEVELS) {
       if (def.hint && keys.test(def.hint)) {
         assert.equal(typeof def.hintTouch, 'string', `${def.id} needs hintTouch`);
@@ -587,6 +588,27 @@ describe('nudges (PRD 4.7)', () => {
       for (const key of ['direction', 'hint', 'hintTouch', 'nudge', 'nudge2']) {
         if (def[key] !== undefined) assert.doesNotMatch(def[key], /numbered|ascending/, `${def.id} ${key}`);
       }
+    }
+  });
+
+  test('X01: Act I teaches re-recording one role as the way to fix an earlier role, with P as the fallback', () => {
+    const third = scene('a1s3').def;
+    assert.match(third.hint, /To fix an earlier role, press its number \(1 for Role A\) or click it in the role list: only that role is recorded again\. P goes back too, but clears takes\./);
+    assert.match(third.hintTouch, /To fix an earlier role, tap it in the role list: only that role is recorded again\. Prev role goes back too, but clears takes\./);
+    const fifth = scene('a1s5').def;
+    assert.match(fifth.hint, /Press 1 or 2 to record just that role again/);
+    assert.match(fifth.hintTouch, /Tap a role in the role list to record just that role again/);
+    // No hint teaches the clearing key first any more.
+    for (const def of LEVELS) assert.doesNotMatch(`${def.hint ?? ''} ${def.hintTouch ?? ''}`, /clears its take so you can record it again/, def.id);
+  });
+
+  test('X05: the scene that has the player walk into a shut door says when a blocked move is a flub, and no stored solution has one that is not on tape', () => {
+    assert.match(scene('a1s4').def.hint, /A move still blocked with everyone on stage is a flub\./);
+    for (const { def, level, tapes } of scenes) {
+      const { events } = replayFrames(level, def.solution);
+      const own = events.flat().filter((e) => e.type === 'flub' && e.role >= tapes.length);
+      assert.deepEqual(own, [], `${def.id}: nobody the player records is blocked on opening night`);
+      assert.equal(events.flat().some((e) => e.type === 'bump'), false, `${def.id}: opening night has no free bumps`);
     }
   });
 

@@ -502,12 +502,14 @@ describe('amending one take (PRD 4.4)', () => {
   test('ribbons and moves are counted from the final scripts, whichever role was recorded last', () => {
     const session = stuck();
     session.amend(0);
-    // The second step walks into the shut door: a bump now, a flub when the scene is replayed.
+    // The second step walks into the shut door. Every role is on stage, so this is the run
+    // opening night will play and the blocked move is a flub at once (X05).
     perform(session, 'RRWRRR');
     assert.equal(session.status, 'solved');
     assert.equal(session.lastEvents.length > 0, true);
-    assert.equal(session.events[1].find((e) => e.role === 0).type, 'bump');
-    assert.equal(session.flubs, 0, 'in this take it was a bump');
+    assert.equal(session.wholeCast, true);
+    assert.equal(session.events[1].find((e) => e.role === 0).type, 'flub');
+    assert.equal(session.flubs, 1, 'the take counts what the result will count');
     const final = replayFrames(relayLevel, session.scripts);
     assert.equal(final.flubs, 1);
     assert.equal(session.steps, 9);
@@ -568,24 +570,96 @@ describe('amending one take (PRD 4.4)', () => {
     assert.equal(session.nextTake(), true);
     assert.equal(session.amending, null);
     assert.equal(session.liveRole, 2);
-    assert.equal(session.beat, 0);
+    assert.equal(session.live, 'RW', 'X02: the take that was set aside is back, beats and all');
+    assert.equal(session.pending, '');
     assert.deepEqual(session.recorded, [A, B]);
-    perform(session, C);
+    perform(session, C.slice(2));
     assert.equal(session.status, 'solved');
     assert.deepEqual(session.ribbons, { clean: true, brisk: true });
   });
 
-  test('calling off an amendment with a role still to record goes back to that role at beat 0', () => {
+  test('X02: calling off an amendment with a role still to record goes back to that role and its unfinished take', () => {
     const session = createSession(relayLevel);
     perform(session, WRONG);
     session.nextTake();
     perform(session, 'RR');
     session.amend(0);
+    assert.equal(session.pending, 'RR');
+    assert.equal(session.wholeCast, false);
     perform(session, 'RRR');
     assert.equal(session.cancelAmend(), true);
     assert.equal(session.liveRole, 1);
-    assert.equal(session.beat, 0);
+    assert.equal(session.live, 'RR');
+    assert.equal(session.pending, '');
     assert.deepEqual(session.recorded, [WRONG]);
+  });
+
+  test('X02: the take set aside survives undo, retake, hold and a second pick, and is saved and restored', () => {
+    const session = createSession(relayLevel);
+    perform(session, WRONG);
+    session.nextTake();
+    perform(session, B);
+    session.nextTake();
+    perform(session, 'RW');
+    session.amend(0);
+    perform(session, 'RR');
+    session.undo();
+    session.retake();
+    assert.equal(session.pending, 'RW');
+    perform(session, 'R');
+    // Picking another role in the middle of this one: Role A keeps its earlier take, and
+    // Role C's beats stay set aside.
+    assert.equal(session.amend(1), true);
+    assert.equal(session.pending, 'RW');
+    assert.deepEqual(session.recorded, [WRONG, B]);
+    const again = createSession(relayLevel, { recorded: session.recorded, live: session.live, amend: session.amending, pending: session.pending });
+    assert.equal(again.pending, 'RW');
+    again.hold();
+    assert.equal(again.nextTake(), true);
+    assert.equal(again.liveRole, 2);
+    assert.equal(again.live, 'RW');
+    assert.deepEqual(again.recorded, [WRONG, 'WWWWWW']);
+    // A take with no beats leaves nothing to set aside, and Previous role drops nothing new.
+    const bare = createSession(relayLevel, { recorded: [WRONG], live: '' });
+    bare.amend(0);
+    assert.equal(bare.pending, '');
+    bare.cancelAmend();
+    assert.equal(bare.beat, 0);
+  });
+
+  test('X02: a finished take is recorded, not set aside; a saved set-aside take must fit', () => {
+    const session = createSession(relayLevel);
+    perform(session, WRONG);
+    session.nextTake();
+    perform(session, B);
+    session.amend(0);
+    assert.equal(session.pending, '', 'the curtain had fallen on Role B: it is a script now');
+    assert.throws(() => createSession(relayLevel, { recorded: [WRONG], live: '', pending: 'RR' }), /set aside/);
+    assert.throws(() => createSession(relayLevel, { recorded: [WRONG, B, C], live: '', amend: 0, pending: 'RR' }), /set aside/);
+    assert.throws(() => createSession(relayLevel, { recorded: [WRONG], live: '', amend: 0, pending: 'RRRRRR' }), /set aside/);
+    assert.throws(() => createSession(relayLevel, { recorded: [WRONG], live: '', amend: 0, pending: 'RQ' }), /set aside/);
+  });
+
+  test('X05: a blocked move is a free bump until the whole cast is on stage, then it is a flub for everyone', () => {
+    const level = parseLevel({ id: 'pair', beats: 4, map: ['#####', '#1.x#', '#2.x#', '#####'] });
+    const session = createSession(level);
+    perform(session, 'WRRR');
+    assert.equal(session.wholeCast, false);
+    assert.equal(session.events[3][0].type, 'bump', 'Role A alone: the wall is a bump');
+    assert.equal(session.flubs, 0);
+    session.nextTake();
+    assert.equal(session.wholeCast, true);
+    perform(session, 'WRRR');
+    assert.deepEqual(session.events[3].map((e) => e.type), ['flub', 'flub'], 'both roles walked into the wall');
+    assert.equal(session.flubs, 2);
+    assert.equal(session.status, 'solved');
+    assert.deepEqual(session.ribbons, computeRibbons(level, 2, 6));
+    assert.equal(replayFrames(level, session.scripts).flubs, 2, 'the result card counts the same');
+    assert.equal(verifySolution(level, session.scripts).flubs, 2);
+    session.undo();
+    assert.equal(session.flubs, 0, 'undo takes the flubs back');
+    session.act('W');
+    assert.equal(session.flubs, 1, 'only Role A is blocked now');
   });
 
   test('a take whose curtain has fallen but which is not yet recorded is kept when an earlier role is amended', () => {

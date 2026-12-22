@@ -196,10 +196,13 @@ function checkScripts(level, scripts) {
  * @param {Level} level
  * @param {string[]} scripts scripts for roles 0..k, all of them on stage
  * @param {number} [live] the live role, 0..k; defaults to k
+ * @param {boolean} [wholeCast] true when this is the run opening night will play (every
+ *   role of the scene is on stage). Then nobody's blocked move is a free bump: the live
+ *   role's count as flubs too (PRD 4.3). `live` still says whose script sets the length
  * @returns {{states: State[], events: Event[][], flubs: number}} states[i] is the state
  *   after i beats (states[0] is the initial layout); events[i] belongs to beat i
  */
-export function runTake(level, scripts, live = Array.isArray(scripts) ? scripts.length - 1 : 0) {
+export function runTake(level, scripts, live = Array.isArray(scripts) ? scripts.length - 1 : 0, wholeCast = false) {
   checkScripts(level, scripts);
   if (!Number.isInteger(live) || live < 0 || live >= scripts.length) {
     throw new Error(`live must be 0..${scripts.length - 1}, got ${live}`);
@@ -208,7 +211,7 @@ export function runTake(level, scripts, live = Array.isArray(scripts) ? scripts.
   const events = [];
   for (let beat = 0; beat < scripts[live].length; beat += 1) {
     const actions = scripts.map((script) => script[beat] ?? WAIT);
-    const result = step(level, states[beat], actions, live);
+    const result = step(level, states[beat], actions, wholeCast ? -1 : live);
     states.push(result.state);
     events.push(result.events);
   }
@@ -241,7 +244,8 @@ export function verifySolution(level, scripts) {
     scripts.length === level.roles &&
     scripts.every((script) => isScript(script) && script.length === level.beats);
   if (!complete) return { solved: false, flubs: 0, steps: 0 };
-  const { states, flubs } = runTake(level, scripts);
+  // Every role is on stage, so every blocked move is a flub (PRD 4.3).
+  const { states, flubs } = runTake(level, scripts, scripts.length - 1, true);
   const solved = isSolved(level, states[states.length - 1], scripts.length);
   return { solved, flubs, steps: countSteps(scripts) };
 }

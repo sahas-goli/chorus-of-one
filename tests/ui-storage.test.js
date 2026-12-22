@@ -115,6 +115,18 @@ test('W01: a rehearsal that stopped while one role was being re-recorded keeps t
   assert.deepEqual(setProgress(save, 'a', { recorded: ['WWW'], live: '', amend: null }).progress, { id: 'a', recorded: ['WWW'], live: '' });
 });
 
+test('X02: the unfinished take set aside for a re-recording is kept with the rehearsal', () => {
+  const progress = { recorded: ['WWW', 'RRW'], live: 'R', amend: 0, pending: 'LL' };
+  const save = setProgress(defaultSave(), 'a', progress);
+  assert.deepEqual(save.progress, { id: 'a', ...progress });
+  assert.deepEqual(parseSave(serialiseSave(save), ['a']).progress, save.progress);
+  for (const bad of ['', 7, null, ['L']]) {
+    const raw = JSON.stringify({ version: 2, progress: { id: 'a', recorded: ['WWW'], live: '', amend: 0, pending: bad } });
+    assert.deepEqual(parseSave(raw, ['a']).progress, { id: 'a', recorded: ['WWW'], live: '', amend: 0 });
+    assert.deepEqual(setProgress(save, 'a', { recorded: ['WWW'], live: '', amend: 0, pending: bad }).progress, { id: 'a', recorded: ['WWW'], live: '', amend: 0 });
+  }
+});
+
 test('progressSummary counts scenes and ribbons', () => {
   let save = defaultSave();
   save = recordSolve(save, 'a', { clean: true, brisk: true }, 3);

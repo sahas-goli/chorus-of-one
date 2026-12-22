@@ -44,7 +44,7 @@ Settings include sound, reduced motion, reset progress and "unlock all scenes" (
 - 24 scenes in three acts of 6, 8 and 10: Rehearsal (takes, marks, plates and doors), Props (crates, up to three door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record). The last two scenes of Props and the two before the finale of Tapes are the hard ones: three roles to record, and the first plan that comes to mind does not work.
 - Every scene ships with a solution that the test suite replays. Pars come from exhaustive search. See `docs/SCENES.md`.
 - Got one role wrong? Pick that role and record it again. Every other take is kept and replays around you, the later roles too, so a mistake in the first role does not cost the takes after it. The card that comes up when a scene is not working offers this for each role.
-- Ribbons: Clean (nobody stumbled) or Improv for every scene, and Brisk (at or under par) where there is more than one way to finish. 40 ribbons in all. A scene's par is shown once you have solved it.
+- Ribbons: Clean (nobody is blocked on opening night) or Improv for every scene, and Brisk (at or under par) where there is more than one way to finish. 40 ribbons in all. A scene's par is shown once you have solved it.
 - If a scene won't come right, the game offers a nudge after two failed curtains, a stronger one after that, and a way to skip the scene after four.
 - A curtain call when the last scene is solved.
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.

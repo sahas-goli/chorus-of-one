@@ -894,9 +894,10 @@ export class StageRenderer {
    */
   drawPathStops(ctx, paths) {
     const { T } = this;
-    const r = Math.max(4.5, T * 0.13);
+    // Never under 12 px across, so the beat numbers can be read on a phone (W05).
+    const r = Math.max(6, T * 0.13);
     ctx.save();
-    ctx.font = `800 ${Math.max(7, r * 1.35)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.font = `800 ${Math.max(8, r * 1.35)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = 0.95;
