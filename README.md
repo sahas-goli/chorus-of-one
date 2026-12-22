@@ -9,7 +9,7 @@ In Act III the rest of the cast has already recorded their parts and gone home. 
 Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 1.
 
 ## Play
-- Hosted build: see the repository's "About" link.
+- Hosted build: https://sahas-goli.github.io/chorus-of-one/
 - Locally: any static file server works. With Node 22 or newer:
   ```
   npm run serve
