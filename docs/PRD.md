@@ -1,0 +1,101 @@
+# Chorus of One: product requirements
+
+Entry for the PWR Global Build Challenge, Season 1 (game jam). Rules: https://pwr.build/challenge/rules
+
+## 1. Pitch
+You are the only actor in a theatre company, and tonight's play has four roles. Rehearse each role in its own take. Every earlier take replays beside you, beat for beat, so you share the stage with yourself. Hold a door for the person you were a minute ago. Get every role onto its mark by the time the curtain falls.
+
+## 2. Who it is for
+Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first session, about an hour to finish). It must be playable by a judge in a browser with no install, on keyboard or touch.
+
+## 3. Judging targets (from the rules)
+| Criterion | Weight | What we do about it |
+|---|---|---|
+| Gameplay and fun | 40% | One rule set that keeps producing new problems; instant undo and retake; a replay of the finished scene as the reward. |
+| Creativity and originality | 30% | Turn-based self-cooperation with a theatre frame, plus the "flub": blocking an earlier self on purpose changes where it ends up. |
+| Polish and presentation | 20% | Curtain transitions, spotlights, synthesized sound, readable shapes and letters for each role, a tutorial taught through play. |
+| Technical execution | 10% | Deterministic pure-logic core with tests and coverage; every shipped level has a checked solution. |
+
+## 4. Rules of play
+### 4.1 Stage
+- A scene is a grid of at most 11 columns by 8 rows.
+- Tiles: floor, wall, door (colour a, b or c), plate (colour a, b or c), mark.
+- Objects: crates (pushable) and actors.
+- A scene declares its roles in order (1 to 4). Each role has an entrance tile. A scene also declares the number of beats per take (4 to 16).
+
+### 4.2 Takes and beats
+- The player rehearses roles in order. During take k, roles 1 to k-1 replay their recorded scripts and the player controls role k. Roles after k are not on stage yet.
+- A script is a list of exactly `beats` actions. An action is one of `U`, `D`, `L`, `R` or `W` (wait).
+- Each take starts from the scene's initial layout.
+- On each beat, every on-stage actor acts once, in role order (role 1 first). This order is the tie-break for everything.
+
+### 4.3 Movement
+- An actor moving into a free floor, plate, mark or open door tile moves there.
+- An actor moving into a wall, a closed door, the edge of the stage or another actor stays put.
+- An actor moving into a crate pushes it one tile if the tile behind the crate is free for a crate (floor, plate, mark or open door; no wall, closed door, crate or actor). Otherwise the actor stays put.
+- A door of colour c is open during a beat if, at the start of that beat, any plate of colour c has an actor or crate on it. Doors are evaluated once per beat, before anyone moves.
+- If a door would close while an actor or crate is in its doorway, it stays open until the tile is empty.
+- A replaying role that tries to move and stays put has **flubbed**. It does not stop or desync: it carries on with the next action in its script from wherever it is. The live role bumping into something is not a flub.
+
+### 4.4 Curtain
+- The take ends after the last beat. The player may also press "hold" to fill the rest of the take with waits.
+- The scene is **solved** if, at curtain, every mark has an actor on it and every role declared by the scene has been recorded (the last role may be the live one).
+- If roles remain, the next take begins. The player may retake the current role, step back one beat, or go back to an earlier role (which discards the later takes).
+
+### 4.5 Rewards
+- Solved: the full scene replays as "opening night" with all roles at once, then applause.
+- Two optional ribbons per scene: **Clean** (no flubs in the final run) and **Brisk** (total non-wait actions across all roles at or under the scene's par). Some scenes can only be solved with a flub; those scenes replace Clean with **Improv** (awarded for solving at all) and say so.
+
+## 5. Content
+- 3 acts, 18 scenes in total.
+  - Act I (6 scenes): moving, marks, takes, plates and doors.
+  - Act II (6 scenes): crates, two door colours, timing.
+  - Act III (6 scenes): flubs on purpose, three and four roles.
+- Each scene has a one-line stage direction as its title and hint.
+- Every scene ships with a stored solution that the test suite replays.
+
+## 6. Interface
+- Title screen, scene select (with ribbons), play screen, opening-night replay, credits.
+- Play screen: the stage, a beat track showing the current beat and each recorded role's script, the role list, and buttons for undo, hold, retake, previous role and menu.
+- Keyboard: arrows or WASD move, Space waits, Z or Backspace undoes one beat, R retakes, P goes back a role, H holds to curtain, Enter continues, Esc opens the menu, M mutes.
+- Touch: swipe on the stage to move, tap the stage to wait, on-screen buttons for the rest.
+- Each role has its own colour, shape and letter, so colour alone never carries meaning. Door and plate colours also carry a symbol.
+- Sound is synthesized in the browser (no audio files). A mute toggle is always visible. A reduced-motion setting shortens the transitions.
+- Progress is saved in the browser's local storage.
+
+## 7. Technical requirements
+- Plain HTML, CSS and JavaScript modules. No framework, no build step, no network requests, no third-party assets. It runs from any static host or a local static server.
+- `src/core/` holds pure logic with no browser APIs. `src/ui/` holds rendering, input, audio and storage.
+- Tests run with `node --test`. Coverage comes from Node's built-in coverage and is saved in `docs/coverage/`.
+- A browser smoke test (Playwright) loads the game, plays the first scene from its stored solution and checks that it is solved.
+- Works in current Chrome, Firefox and Safari, from 360 px wide phones to desktop.
+
+## 8. Out of scope
+Level editor, online leaderboards, accounts, music tracks, localisation.
+
+## 9. Core API contract (`src/core/`)
+```js
+// level.js
+parseLevel(def) -> Level
+// def: { id, act, title, direction, beats, par, improv?: boolean,
+//        map: string[],            // rows; see legend
+//        solution: string[] }      // one script per role, e.g. ["RRWWU...", ...]
+// Legend: '#' wall, '.' floor, 'x' mark, 'a' 'b' 'c' plates, 'A' 'B' 'C' doors,
+//         'o' crate, '1'..'4' role entrances (on floor), ' ' outside (treated as wall)
+// Level: { id, act, title, direction, beats, par, improv, width, height,
+//          tiles: string[][], marks: [x,y][], crates: [x,y][], entrances: [x,y][], roles: number }
+
+// sim.js
+initialState(level, liveRole /* 0-based */) -> State
+// State: { beat, actors: [{x, y, flubs}], crates: [{x, y}], openDoors: {a,b,c booleans} }
+step(level, state, actions /* one action per on-stage actor */) -> { state, events }
+// events: [{ type: 'move'|'bump'|'flub'|'push'|'door', role?, from?, to?, colour?, open? }]
+runTake(level, scripts /* string[] for roles 0..k */) -> { states: State[], events: Event[][], flubs: number }
+isSolved(level, state, rolesOnStage) -> boolean
+verifySolution(level, scripts) -> { solved, flubs, steps }
+
+// session.js  (what the UI drives; no browser APIs)
+createSession(level) -> Session
+// Session methods: act(action), undo(), hold(), retake(), previousRole(), nextTake(),
+// and read-only: liveRole, beat, state, recorded (scripts), status ('playing'|'curtain'|'solved'), ribbons
+```
