@@ -1,76 +1,76 @@
 # Scenes
 
-The 18 scenes in `src/levels.js`, in play order. Evidence was produced by `node tools/design/evidence.mjs` (stock solver for the free search, `tools/design/dsolve.mjs` for searches with given takes locked) and is re-checked by `tests/levels.test.js`.
+The 20 scenes in `src/levels.js`, in play order (acts of 6, 6 and 8). `src/levels.js` is generated: edit `tools/design/draft.mjs` and run `node tools/design/build.mjs`, which assigns ids from position, searches each scene exhaustively and stores the fewest-step solution and its count as `solution` and `par`. Everything below is re-checked by `tests/levels.test.js`.
 
-## Tapes (Act III)
+Columns: **Player** is the non-wait key presses in the par solution, tapes excluded (217 in total; it was 157). **Slack** is the stored beat count minus the fewest beats at which the scene is still solvable. **Endings** is the number of distinct solved final layouts found by exhaustive search (tapes locked in Act III). Sizes include the border wall. Roles are The Lead (1), The Rival (2), The Fool (3) and The Queen (4).
 
-Under PRD 4.5 a blocked move is the same as a wait, so a role the player records never needs to flub; `--forbid-flub` on the stock solver succeeds on every solvable scene. Each Act III scene therefore declares `given` tapes: the leading roles, locked. With them locked, all six scenes are unsolvable unless a tape flubs (exhaustive search with `tools/design/dsolve.mjs`). `solution` starts with the given scripts and `par` counts their steps, as `session.steps` does. Every tape replays without a bump when left alone, except a3s5's, which the fiction says was "recorded with the doors propped open" and which bumps at its shut door.
+## Act I: Rehearsal
 
-## The scenes
+| id | Title | Roles | Beats (slack) | Par | Player | Size | Endings | The idea |
+|---|---|---|---|---|---|---|---|---|
+| a1s1 | Enter, Stage Left | 1 | 7 (1) | 6 | 6 | 7x6 | 1 | Moving, the beat budget and Hold in one screen: the long way round does not fit. |
+| a1s2 | The Butler Holds the Door | 2 | 5 (1) | 7 | 7 | 8x4 | 2 | The hook, on the second screen: stand on a plate so that your next take can walk through, then leave for your own mark. Never leaving fails. |
+| a1s3 | Upstage First | 2 | 7 (1) | 11 | 11 | 8x5 | 1 | Take 1 has to plan for take 2: two marks in a dead end, so the first one in takes the far one. |
+| a1s4 | As If It Were Open | 2 | 5 (1) | 6 | 6 | 10x4 | 1 | The Lead needs a door only The Rival can open: record walking into it shut. A Rival who walks over the plate without holding fails. |
+| a1s5 | Stage Door | 2 | 8 (1) | 10 | 10 | 9x5 | 1 | New. Introduces the doorway rule on its own: two doors back to back, one holder for both plates, so the walker has to wait inside the first doorway while the holder changes plates. |
+| a1s6 | After You | 2 | 8 (0) | 11 | 11 | 8x5 | 2 | Act finale: hold from outside, then be held for from inside. Unsolvable without the inner plate. |
 
-Sizes include the border wall. "Endings" is the solver's count of distinct solved final layouts (capped at 200). All searches are exhaustive unless marked.
+## Act II: Props
 
-### Act I: Rehearsal
+| id | Title | Roles | Beats (slack) | Par | Player | Size | Endings | The idea |
+|---|---|---|---|---|---|---|---|---|
+| a2s1 | Pass the Prop | 2 | 7 (2) | 7 | 7 | 7x6 | 4 | Crates arrive inside a two-take idea: one role brings the crate to the junction, the other pushes it down the side passage. Pushing it straight through parks it on a mark. |
+| a2s2 | The Doorstop | 2 | 11 (1) | 15 | 15 | 8x4 | 2 | New. Crate as plate weight, in two takes: The Lead holds the door from outside, The Rival pushes the crate out through it onto the second plate, and both go in. Pushing the crate back in instead would park it on a mark. Every ending has the crate on a plate. |
+| a2s3 | Standing Room | 2 | 13 (1) | 17 | 17 | 8x6 | 1 | New, replaces Leapfrog. Two colours, one crate: it can go on either plate, and the right one is the door that is needed twice. The Lead is the one left outside, so nobody can tailgate. |
+| a2s4 | Coat-tails | 2 | 9 (1) | 12 | 12 | 10x4 | 2 | Tailgating on purpose, after a1s5 has shown the doorway rule: The Lead pauses in the doorway, The Rival holds the plate, walks over and steps in as The Lead steps out. Unsolvable with the entrances swapped. The hint states the role-order rule. |
+| a2s5 | Foot in the Door | 2 | 7 (1) | 9 | 9 | 10x5 | 1 | The doorway rule with a crate: wedge it in the doorway on the one beat the door is open; The Lead pushes it through later. Now has a spare beat. |
+| a2s6 | The Prop Room | 3 | 13 (1) | 21 | 21 | 9x6 | 1 | Act finale, three roles: a2s2's idea with one more link (a second colour unlocks the prop room). Crate strictly required. |
 
-| id | Title | Roles | Beats (slack) | Par | Size | The idea | Evidence |
-|---|---|---|---|---|---|---|---|
-| a1s1 | Enter, Stage Left | 1 | 4 (0) | 4 | 6x4 | Walk to the mark. | 1 ending, 11 nodes, clean |
-| a1s2 | Hold for Applause | 1 | 7 (1) | 6 | 7x6 | Beats are a budget: the long way round does not fit; arrive, then hold. | 1 ending, 39 nodes, clean |
-| a1s3 | Upstage First | 2 | 7 (1) | 11 | 8x5 | Takes, and planning for the next one: two marks in a dead end, so the first role in must take the far one. | 1 ending, 237 nodes, clean. Near mark first: fails |
-| a1s4 | The Butler Holds the Door | 2 | 5 (1) | 7 | 8x4 | Stand on the plate for the other role, then leave it for your own mark. | 2 endings (either role may be the butler), 345 nodes, clean. Never leaving: fails |
-| a1s5 | As If It Were Open | 2 | 5 (1) | 6 | 10x4 | The order question: role 1 is the one who needs the door, and role 2 is the only one who can open it. Record walking into the shut door; a take stores what you try. | 1 ending, 202 nodes, clean. Swapping jobs is impossible; a second role that walks over the plate without holding fails |
-| a1s6 | After You | 2 | 8 (0) | 11 | 8x5 | Act finale: hold the door from outside, then have it held for you from inside. | 2 endings (who takes which mark), 585 nodes, clean. Without the inner plate: unsolvable |
+## Act III: Tapes
 
-### Act II: Props
+Every scene here is unsolvable unless a tape flubs (exhaustive, tapes locked; node counts in the last column), and every scene has one spare beat. The player records two roles in six of the seven scenes after the introduction.
 
-| id | Title | Roles | Beats (slack) | Par | Size | The idea | Evidence |
-|---|---|---|---|---|---|---|---|
-| a2s1 | Props | 1 | 12 (2) | 10 | 7x5 | A crate holds a plate down; getting it there takes two pushes round a corner. | 1 ending, 770 nodes, clean |
-| a2s2 | Pass the Prop | 2 | 7 (2) | 7 | 7x6 | The crate blocks the corridor and one pusher can only shove it onto a mark. One role brings it to the junction, the other pushes it down the side passage. | 4 endings (same idea, marks and timing vary), 1,355 nodes, clean. Pushing straight through: fails |
-| a2s3 | Leapfrog | 2 | 9 (2) | 9 | 8x5 | Two colours interlock: a opens for B's holder, who opens for a's holder, who opens again. | 1 ending, 505 nodes, clean |
-| a2s4 | Coat-tails | 2 | 9 (1) | 12 | 10x4 | Tailgating, on purpose: no inner plate and no crate, so role 1 walks in and pauses in the doorway (a door cannot close on its occupant) while role 2 holds the plate, walks over and steps in on the beat role 1 steps out. | 2 endings (who takes which mark), 436 nodes, clean. Leader walking straight through: fails. Holder leaving the plate a beat early: fails. Entrances swapped (higher-numbered leader): unsolvable |
-| a2s5 | Foot in the Door | 2 | 6 (0) | 9 | 10x5 | A door cannot close on something in the doorway. Shove the crate into it on the one beat it is open; role 1 pushes it through much later. | 1 ending, 113 nodes, clean. No wedge, or a mistimed one: fails |
-| a2s6 | The Prop Room | 3 | 13 (1) | 21 | 9x6 | Act finale, three roles: a opens A for the b-holder, b opens the prop room, the crate comes out to replace the a-holder, and the first one in must take the deepest mark. | 1 ending, 8,399 nodes, clean. Crate strictly required: the stagehand cannot leave the prop room corridor until the crate is on the plate (wall beyond it), and every solved ending has it there |
-
-### Act III: Improv
-
-"Locked" columns are with the given takes held fixed.
-
-| id | Title | Roles (given) | Beats (slack) | Par | Size | The idea | Locked: endings, nodes | Locked, no flub | Free search (if `given` is ignored) |
+| id | Title | Roles (on tape) | Beats (slack) | Par | Player | Size | Endings | The idea | No-flub search |
 |---|---|---|---|---|---|---|---|---|---|
-| a3s1 | Stepping on a Line | 2 (1) | 6 (0) | 8 | 8x4 | Introduction to tapes. The tape overshoots by one and your mark is across its corridor: cross in front of it (it loses a step) rather than politely behind. Player: 2 actions. | 1 ending, 104 nodes, 1 flub | unsolvable, 33 nodes | min 7 steps, clean exists |
-| a3s2 | New Blocking | 3 (1) | 7 (0) | 13 | 8x6 | Flub plus "hold the door" (a1s4): one role cuts in at the corner so the tape turns down the other aisle, the other holds the plate so the echo can pass the door there. Player: 6 actions. | 1 ending, 1,041 nodes, 1 flub | unsolvable, 795 nodes | min 8 steps, clean exists |
-| a3s3 | Double Duty | 3 (1) | 12 (1) | 16 | 10x6 | Flub plus crate work (a2s1): steer the crate round a corner and up the chute before the late tape gets there. The tape carries it onto the plate, is stopped short of its wrong turning and takes the right one, and the door opens for your second role. Player: 9 actions. | 1 ending, 841 nodes, 1 flub | unsolvable, 706 nodes | min 13 steps, clean exists |
-| a3s4 | A Comedy of Errors | 3 (2) | 8 (0) | 17 | 9x7 | Flub plus tailgating (a2s4): cross in front of the lower tape so it reaches the plate a beat late; the door shuts on the upper tape for a beat, fixing both. Then run up behind the upper tape and slip through its doorway as it leaves, the only beat that door is passable for you. Player: 6 actions. | 1 ending, 75 nodes, 2 flubs | unsolvable, 23 nodes | min 15 steps, clean exists |
-| a3s5 | Blink | 3 (1) | 8 (0) | 18 | 10x7 | Flub plus mutual holding (a1s6, a2s3): the tape needs its door shut for exactly one beat, but your partner needs the same plate held before that and you need theirs after. On, off for the one beat the tape arrives, on again. Player: 12 actions. | 1 ending, 569 nodes, 1 flub | unsolvable, 238 nodes | min 15 steps, clean exists |
-| a3s6 | Curtain Call | 4 (3) | 14 (1) | 24 | 10x8 | Three tapes all miss the bow line. One crossing fixes them: cut in front of the first (which also shuts the door on the second for a beat), wait for the second to clear, leave the crate in the third's lane (it carries it onto the plate, stops on its mark and opens your door), follow on its heels and take the fourth mark. Player: 9 actions. | 1 ending, 1,173 nodes, 3 flubs | unsolvable, 217 nodes | best found 21 steps, 222,062 nodes, not exhaustive; clean exists |
+| a3s1 | Stepping on a Line | 2 (1) | 7 (1) | 10 | 4 | 9x3 | 1 | Introduction. The tape overshoots and your mark is across its corridor: step in ahead of it and keep moving (it loses one step) or follow it (nothing changes). The text no longer says which. | unsolvable, 36 nodes |
+| a3s2 | New Blocking | 3 (1) | 8 (1) | 13 | 6 | 8x6 | 1 | Flub plus holding a door (a1s2): one role cuts in at the corner so the tape turns down the other aisle, the other holds the plate so the tape can pass the door there. | unsolvable, 1,028 |
+| a3s3 | Double Duty | 3 (1) | 15 (1) | 20 | 13 | 11x6 | 1 | Flub plus crate work and mutual help: get the crate round the corner and up the chute ahead of the tape, which carries it onto the plate and is turned onto its mark; that opens The Fool's door, and The Fool's plate then opens The Rival's. The tape now enters a beat later, so the chute is less tight. | unsolvable, 1,273 |
+| a3s4 | A Comedy of Errors | 4 (2) | 10 (1) | 25 | 14 | 9x8 | 1 | Now two roles to record. One of you crosses in front of the lower tape: it reaches the plate late, the door shuts on the upper tape for a beat, and both tapes are fixed. Then both of you go through that door in a line on the upper tape's coat-tails (a2s4), the second waiting for the lower tape to pass first. | unsolvable, 993 |
+| a3s5 | Blink | 3 (1) | 9 (1) | 18 | 12 | 10x7 | 1 | Flub plus mutual holding (a1s6): the tape needs its door shut for one beat, your partner needs the same plate held before that, and you need theirs afterwards. | unsolvable, 408 |
+| a3s6 | In the Way | 3 (1) | 9 (1) | 15 | 9 | 11x8 | 1 | New. The plate lies in the tape's path. Standing on it stops the tape for a beat and opens the first of two doors for your partner; the delayed tape then treads on it and opens the second. Your partner's plate lets you out. | unsolvable, 596 |
+| a3s7 | Standing In | 3 (1) | 10 (1) | 18 | 14 | 10x5 | 2 | New. Two doors in a row defeat tailgating and nobody can stay on the plate, but the tape walks over it: block its next step and the rest of its script runs into walls, leaving it parked there. First one through takes the far mark (a1s3). | unsolvable, 276 |
+| a3s8 | Curtain Call | 4 (2) | 13 (1) | 23 | 13 | 10x8 | 6 | Finale, two tapes and two roles to record, four in a bow line. The Fool cuts in front of the first tape (which also shuts the door on the second), holds a plate while The Queen steps into her doorway and waits there (a1s5), and leaves the crate in her lane; she pushes it into the pit, which opens The Fool's door (recorded shut, a1s4). Other endings swap who bows where, or have one of you dip onto the pit plate while the other waits in the doorway. All need both tapes to flub. | unsolvable, 3,138 |
 
-"Free search" is what the stock solver finds if the tapes are ignored; it is listed only to show that the lock is what makes the flub necessary.
+## Ribbons and par
 
-## Checks behind the table
+`par` is the exhaustive fewest non-wait actions (tapes included in Act III; the stock solver for Acts I and II, `dsolve` with tapes locked for Act III). The builder sets `par: null` when the player's part of the par solution has no wait in it, since then no solve can cost more. That is true of no scene at present: every par line has at least one spare beat, and a spare beat can always be spent on a bump or a detour, so a slower solve exists everywhere.
 
-- Par: for Acts I and II, `solve(level, { minSteps: true })` is exhaustive and equals `par`. For Act III, `dsolve(level, { fixed: given, minSteps: true })` is exhaustive and equals `par`.
-- Stored solutions: all verify; Acts I and II are stored with zero flubs, Act III with at least one.
-- Beats: "slack" is the stored beat count minus the fewest beats at which the scene is still solvable (`node tools/design/minbeats.mjs`).
-- Naive lines of play that should fail are replayed in the test file ("the ideas hold").
+## Rule consequences that shaped the maps
 
-## Rule consequences worth knowing
+- **A blocked move is a wait** (PRD 4.5), so only roles on tape can be made to matter by flubbing. The test "without the lock" shows it on every Act III scene.
+- **Tailgating.** A doorway stays passable for the beat its occupant leaves and roles move in order, so a higher-numbered role can step in as a lower-numbered one steps out. Taught in a1s5 (doorway) and a2s4 (order); used in a3s4; defeated on purpose in a1s6 (beats), a2s3 (the one left outside is the lower-numbered role), a2s6 (the crate has to reach the plate before The Fool can get out) and a3s7 (two doors).
+- **Crates cannot start on plates** in the legend, so no door starts open. a3s4 gets a working door from a second tape; a3s5's tape is the one tape that bumps when left alone, and its direction says it was recorded with the doors propped open.
+- **The live role's bumps are free**, so a player can lean on a key against an echo instead of timing a step. a2s4 is built so that leaning fails.
 
-These are not bugs; they follow from PRD 4.3 and the solver finds them. They shaped several maps.
+## QA findings addressed here
 
-- **Tailgating.** A doorway stays passable for the whole beat its occupant leaves, and roles move in role order. So a lower-numbered role can stop in a doorway and a higher-numbered role can step in as it steps out, with no plate pressed. The reverse order does not work. This is now the deliberate idea of a2s4 and returns in a3s4. It also means "the last one through needs a holder" is never true by itself: a1s6 is tight enough on beats that it is unsolvable without the inner plate, and a2s6 is closed by geometry (see its row).
-- **Following.** For the same reason role 2 can step into the tile role 1 leaves on the same beat, but role 1 can never follow role 2 that closely. a3s6 relies on this.
-- **Self-service doors.** A plate next to the tile in front of its own door lets one actor open the door for itself. Scenes keep plates away from the approach to their own door; the one exception is the inner plate of a1s6, which only opens the way back out.
-- **Crates cannot start on plates** in the map legend, so a door cannot begin a scene open. a3s4 gets a "working" door from a second tape; a3s5 uses a tape that bumps when left alone.
-- **The live role's bumps are free**, so a player can lean on a key instead of timing a step. a2s4 and a3s5 are built so that leaning fails (the plate must be held, or left, on a particular beat).
+| Finding | What changed |
+|---|---|
+| Hook too late (recommendation 1) | A two-role scene is the second screen; movement and the beat budget are one scene. |
+| F03 play time | 157 to 217 player key presses, through four new scenes and three extended ones. Still short of an hour; the PRD claim should be lowered. |
+| F04 single-line timing | Every Act III scene has a spare beat. Endings are still 1 in six of eight: the tapes fix the timing, so slack does not add solutions there. |
+| F13 ribbons | `par: null` supported where no slower solve exists (none at present). |
+| F23, F24 wording | "mark", "crate" and "on tape" only; role names instead of pronouns; a3s1 no longer states its answer. A test guards the wording. |
+| Filler and duplicates | a2s1 Props, a2s3 Leapfrog and the old a3s1 are gone; On Her Heels and the three-tape Curtain Call were dropped earlier or folded into other scenes. |
+| Act II jumps | Doorway rule introduced in a1s5 before a2s4; a2s5 has a spare beat; a2s6's idea is split with a2s2. |
 
 ## Design tools (`tools/design/`)
 
 | File | Use |
 |---|---|
-| `dsolve.mjs` | The stock layered search with `fixed` scripts for leading roles; lists every distinct ending. Uses the core `step`. |
+| `draft.mjs`, `build.mjs` | Scene drafts and the builder that writes `src/levels.js` |
+| `dsolve.mjs` | The stock layered search with `fixed` scripts for the roles on tape; lists every distinct ending |
 | `check.mjs` | Per-scene report: `node tools/design/check.mjs src/levels.js [id] [--endings] [--trace] [--given-only]` |
-| `try.mjs` | Search or replay one scene with an ASCII film strip: `node tools/design/try.mjs a2s6 [beats=N] [script,script]` |
-| `variant.mjs` | Search an ad-hoc map: `node tools/design/variant.mjs 12 "###/#1x#/###" [given,given]` |
+| `try.mjs` | Search or replay one scene as an ASCII film strip: `node tools/design/try.mjs a2s6 [beats=N] [script,script]` |
+| `variant.mjs` | Search an ad-hoc map: `node tools/design/variant.mjs 12 "###/#1x#/###" [tape,tape]` |
 | `minbeats.mjs` | Fewest beats at which each scene is solvable |
-| `evidence.mjs` | Regenerates the numbers in this file |

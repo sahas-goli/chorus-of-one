@@ -6,7 +6,7 @@ Entry for the PWR Global Build Challenge, Season 1 (game jam). Rules: https://pw
 You are the only actor in a theatre company, and tonight's play has four roles. Rehearse each role in its own take. Every earlier take replays beside you, beat for beat, so you share the stage with yourself. Hold a door for the person you were a minute ago. Get every role onto its mark by the time the curtain falls.
 
 ## 2. Who it is for
-Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first session, about an hour to finish). It must be playable by a judge in a browser with no install, on keyboard or touch.
+Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first session, 30 to 45 minutes to finish). It must be playable by a judge in a browser with no install, on keyboard or touch.
 
 ## 3. Judging targets (from the rules)
 | Criterion | Weight | What we do about it |
@@ -51,10 +51,10 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 - Two optional ribbons per scene: **Clean** (no flubs in the final run) and **Brisk** (total non-wait actions across all roles at or under the scene's par). Scenes with tapes can only be solved by making a tape flub; those scenes replace Clean with **Improv** (awarded for solving at all) and say so.
 
 ## 5. Content
-- 3 acts, 18 scenes in total.
-  - Act I (6 scenes): moving, marks, takes, plates and doors.
+- 3 acts, about 20 scenes in total.
+  - Act I (5 or 6 scenes): moving, marks, takes, plates and doors.
   - Act II (6 scenes): crates, two door colours, timing.
-  - Act III (6 scenes): tapes and flubs on purpose, three and four roles.
+  - Act III (8 scenes): tapes and flubs on purpose, three and four roles.
 - Each scene has a one-line stage direction as its title and hint.
 - Every scene ships with a stored solution that the test suite replays.
 
@@ -104,3 +104,11 @@ createSession(level) -> Session
 // Session methods: act(action), undo(), hold(), retake(), previousRole(), nextTake(),
 // and read-only: liveRole, beat, state, recorded (scripts), status ('playing'|'curtain'|'solved'), ribbons
 ```
+
+## 10. Changes after the independent review (2026-12-22)
+- Play time claim lowered from "about an hour" to 30 to 45 minutes (QA finding F03); Act III grows from 6 to 8 scenes.
+- A second role appears in the second scene, and the title screen shows a replay of the finale (recommendation 1).
+- Tape preview and drawn tape paths added to section 6 (finding F04): a "Watch tapes" control plays the taped roles alone.
+- `given` is validated by `parseLevel` and the lock is owned by the session (finding F22).
+- A scene whose solutions all cost the same has `par: null` and no Brisk ribbon (finding F13).
+- Coverage is reported for all of `src/`, not the core alone (finding F07).

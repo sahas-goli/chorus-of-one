@@ -11,7 +11,7 @@ for (const def of LEVELS) {
   for (let beats = def.beats; beats >= 4; beats -= 1) {
     const fixed = (def.given ?? []).map((s) => s.slice(0, beats));
     if ((def.given ?? []).some((s) => /[^W]/.test(s.slice(beats)))) break;
-    const level = parseLevel({ ...def, beats, solution: undefined });
+    const level = parseLevel({ ...def, beats, given: undefined, solution: undefined });
     if (!dsolve(level, { fixed }).solved) break;
     min = beats;
   }

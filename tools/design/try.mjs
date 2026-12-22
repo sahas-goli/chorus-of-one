@@ -14,9 +14,11 @@ for (const arg of rest) {
   else scripts = arg.split(',');
 }
 def.solution = undefined;
+const tapes = def.given ?? [];
+def.given = undefined;
 const level = parseLevel(def);
 if (!scripts) {
-  const fixed = (def.given ?? []).map((s) => s.slice(0, def.beats).padEnd(def.beats, 'W'));
+  const fixed = tapes.map((s) => s.slice(0, def.beats).padEnd(def.beats, 'W'));
   const result = dsolve(level, { fixed, minSteps: true });
   console.log(result.solved ? result.all.map((e) => `${e.scripts.join(' | ')} flubs ${e.flubs} steps ${e.steps}`).join('\n') : 'no solution');
   scripts = result.scripts;
