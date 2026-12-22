@@ -4,7 +4,14 @@
  */
 
 export const STORAGE_KEY = 'chorus-of-one:save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+
+/**
+ * Scene ids come from a scene's place in its act, so adding scenes moves the ids of the scenes
+ * after them. Version 2 put two scenes in front of the last one: what a version 1 save calls
+ * a3s8 (Curtain Call) is a3s10 now, and the new a3s8 and a3s9 have never been played.
+ */
+const RENAMED_SINCE_V1 = Object.freeze({ a3s8: 'a3s10' });
 
 /**
  * @returns {{version: number,
@@ -39,7 +46,8 @@ function readProgress(raw) {
 /**
  * Reads a saved string. Anything malformed falls back to defaults, field by field. A save
  * written by a newer version of the game is not trusted and reads as a fresh one. Saves
- * from before versions were checked (no version) are read as version 1.
+ * from before versions were checked (no version) are read as version 1, and a version 1
+ * save has its scene ids brought up to date (see RENAMED_SINCE_V1).
  * @param {string|null|undefined} text
  * @param {string[]} [ids] the scene ids that exist; entries for any other id are dropped
  */
@@ -54,9 +62,13 @@ export function parseSave(text, ids) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return save;
   if (typeof raw.version === 'number' && raw.version > SAVE_VERSION) return save;
   const known = (id) => !ids || ids.includes(id);
+  const old = !(typeof raw.version === 'number' && raw.version >= 2);
+  // An id that was given to a new scene belongs, in an old save, to the scene that had it then.
+  const current = (id) => (old && Object.hasOwn(RENAMED_SINCE_V1, id) ? RENAMED_SINCE_V1[id] : id);
   if (raw.solved && typeof raw.solved === 'object' && !Array.isArray(raw.solved)) {
-    for (const id of Object.keys(raw.solved)) {
-      const entry = raw.solved[id];
+    for (const key of Object.keys(raw.solved)) {
+      const entry = raw.solved[key];
+      const id = current(key);
       if (!entry || typeof entry !== 'object' || !known(id) || id === '__proto__') continue;
       save.solved[id] = {
         clean: bool(entry.clean, false),
@@ -67,19 +79,21 @@ export function parseSave(text, ids) {
     }
   }
   if (raw.skipped && typeof raw.skipped === 'object' && !Array.isArray(raw.skipped)) {
-    for (const id of Object.keys(raw.skipped)) {
-      if (raw.skipped[id] === true && known(id) && id !== '__proto__' && !save.solved[id]) save.skipped[id] = true;
+    for (const key of Object.keys(raw.skipped)) {
+      const id = current(key);
+      if (raw.skipped[key] === true && known(id) && id !== '__proto__' && !save.solved[id]) save.skipped[id] = true;
     }
   }
   if (raw.help && typeof raw.help === 'object' && !Array.isArray(raw.help)) {
-    for (const id of Object.keys(raw.help)) {
-      const entry = raw.help[id];
+    for (const key of Object.keys(raw.help)) {
+      const entry = raw.help[key];
+      const id = current(key);
       if (!entry || typeof entry !== 'object' || !known(id) || id === '__proto__') continue;
       save.help[id] = { fails: count(entry.fails), shown: count(entry.shown) };
     }
   }
   const progress = readProgress(raw.progress);
-  if (progress && known(progress.id)) save.progress = progress;
+  if (progress && known(current(progress.id))) save.progress = { ...progress, id: current(progress.id) };
   if (raw.settings && typeof raw.settings === 'object') {
     const s = raw.settings;
     save.settings.muted = bool(s.muted, false);

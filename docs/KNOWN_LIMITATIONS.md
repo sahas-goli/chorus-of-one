@@ -3,9 +3,9 @@
 - **Browsers.** Tested in Chromium only (by the automated browser test and by the review agent). Firefox and Safari have not been run.
 - **Sound.** All sound is synthesized with the Web Audio API and has been checked only by code review and by tests against a stub audio context. No one has listened to it yet, including the applause in the curtain call.
 - **Screen readers.** Buttons, the beat track and status changes are labelled and announced, but the stage is a canvas. The positions of walls, doors, plates and actors are not available as text, so the game cannot be played with a screen reader alone.
-- **Length.** 20 scenes; a perfect run is about 217 key presses, and a first play-through takes roughly 30 to 45 minutes.
-- **Third act.** Six of its eight scenes have a single solved layout, so some of them come down to timing. The "Watch tapes" preview and the drawn tape paths are there to help.
-- **Recording blind.** A few scenes ask you to record a role walking into a door that only opens in a later take. One early scene teaches this, and undo works across takes, but it can still surprise.
+- **Length.** 24 scenes; a perfect run is 300 key presses. The estimate for a first play-through of the first 20 scenes was 30 to 45 minutes. The four scenes added last (a2s7, a2s8, a3s8, a3s9) are harder by search size and length, but no blind player has tried them yet, so the time they add is not measured.
+- **Third act.** Seven of its ten scenes have a single solved layout, so some of them come down to timing. The "Watch tapes" preview and the drawn tape paths are there to help.
+- **Recording blind.** Several scenes ask you to record a role walking into a door that only opens in a later take, and in a3s8 and a3s9 the first two roles you record can do nothing useful until the third is on stage. One early scene teaches this, and undo works across takes, but it can still surprise.
 - **Unit coverage.** `src/ui/main.js` and `src/ui/play.js` need a browser DOM and are covered only by the browser test (`tests/e2e/smoke.mjs`), not by unit tests. `docs/coverage/` says so.
 - **Rendering tests.** The renderer and audio tests prove the code runs on every scene. They do not check how it looks or sounds.
 - **Keys and cards.** The card between takes waits for a key or a tap, and the press that lifts it is never played, so every take change costs one extra press. Keys typed ahead at the end of a take are dropped; a movement key lifts the card only after it has been up for 350 ms and only if it is not part of a burst of presses.

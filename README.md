@@ -36,9 +36,9 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 Settings include sound, reduced motion, reset progress and "unlock all scenes" (for judges short of time).
 
 ## What is in the game
-- 20 scenes in three acts: Rehearsal (takes, marks, plates and doors), Props (crates, two door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record).
+- 24 scenes in three acts of 6, 8 and 10: Rehearsal (takes, marks, plates and doors), Props (crates, up to three door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record). The last two scenes of Props and the two before the finale of Tapes are the hard ones: three roles to record, and the first plan that comes to mind does not work.
 - Every scene ships with a solution that the test suite replays. Pars come from exhaustive search. See `docs/SCENES.md`.
-- Ribbons: Clean (nobody stumbled) or Improv for every scene, and Brisk (at or under par) where there is more than one way to finish. 33 ribbons in all.
+- Ribbons: Clean (nobody stumbled) or Improv for every scene, and Brisk (at or under par) where there is more than one way to finish. 40 ribbons in all.
 - If a scene won't come right, the game offers a nudge after two failed curtains, a stronger one after that, and a way to skip the scene after four.
 - A curtain call when the last scene is solved.
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.
@@ -71,7 +71,7 @@ All production code in this repository was written by AI coding agents. The conc
 ```
 npm test          # unit tests, scene solutions, solver
 npm run coverage  # the same with Node's built-in coverage
-npm run e2e       # Playwright: plays scenes in Chromium and solves all 20
+npm run e2e       # Playwright: plays scenes in Chromium and solves all 24
 ```
 `npm run e2e` needs Playwright and a Chromium it can launch; the other commands need only Node. The game has been tested in Chromium only.
 
@@ -80,7 +80,7 @@ npm run e2e       # Playwright: plays scenes in Chromium and solves all 20
 index.html, styles.css   page shell and styles
 src/core/                rules of play: pure logic, no browser APIs
 src/ui/                  canvas stage, screens, input, sound, saving
-src/levels.js            the 20 scenes
+src/levels.js            the 24 scenes
 tools/                   static server, solver and scene search
 tests/                   unit, scene and browser tests
 docs/                    requirements, plan, scenes, QA report, coverage, screenshots

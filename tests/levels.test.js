@@ -6,7 +6,7 @@ import { LEVELS } from '../src/levels.js';
 import { dsolve } from '../tools/design/dsolve.mjs';
 import { solve } from '../tools/solver.mjs';
 
-const ACT_SIZES = [6, 6, 8];
+const ACT_SIZES = [6, 8, 10];
 const bare = (def, changes = {}) => parseLevel({ ...def, given: undefined, solution: undefined, ...changes });
 const scenes = LEVELS.map((def) => ({ def, level: bare(def), tapes: def.given ?? [] }));
 const taped = scenes.filter(({ def }) => def.improv);
@@ -84,9 +84,16 @@ describe('scene list', () => {
     assert.ok(scenes.slice(0, 11).every(({ level }) => level.roles <= 2));
   });
 
-  test('a perfect run asks for well over two hundred key presses', () => {
+  test('a perfect run asks for three hundred key presses', () => {
     const total = LEVELS.reduce((sum, def) => sum + playerSteps(def), 0);
-    assert.ok(total >= 215, `only ${total}`);
+    assert.ok(total >= 300, `only ${total}`);
+  });
+
+  test('the four scenes added last are longer for the player than the scene before each of them', () => {
+    for (const [id, before] of [['a2s7', 'a2s6'], ['a2s8', 'a2s7'], ['a3s8', 'a3s7'], ['a3s9', 'a3s8']]) {
+      assert.ok(playerSteps(scene(id).def) > playerSteps(scene(before).def), `${id}: ${playerSteps(scene(id).def)}`);
+      assert.equal(scene(id).level.roles - scene(id).tapes.length, 3, `${id}: three roles to record`);
+    }
   });
 });
 
@@ -136,13 +143,14 @@ describe('par', () => {
       assert.equal(def.par !== null, spread, `${def.id}: endings cost ${result.all.map((e) => e.steps).join(', ')}`);
       if (spread) offered.push(def.id);
     }
-    // At present only the finale has slower endings, so it alone offers Brisk in Act III.
-    assert.deepEqual(offered, ['a3s8']);
+    // Two scenes have slower endings and so offer Brisk in Act III: a3s8 (who goes through
+    // which door) and the finale.
+    assert.deepEqual(offered, ['a3s8', 'a3s10']);
   });
 
   test('ribbons on offer: two where there is a par, one elsewhere', () => {
     const total = LEVELS.reduce((sum, def) => sum + (def.par === null ? 1 : 2), 0);
-    assert.equal(total, 33);
+    assert.equal(total, 40);
   });
 });
 
@@ -190,7 +198,7 @@ describe('tape scenes (Act III)', () => {
     const twoRoles = later.filter(({ level, tapes }) => level.roles - tapes.length >= 2);
     assert.ok(twoRoles.length >= later.length - 1);
     assert.ok(playerSteps(taped[0].def) <= 4);
-    for (const { def } of later) assert.ok(playerSteps(def) >= 6 && playerSteps(def) <= 16, `${def.id}: ${playerSteps(def)}`);
+    for (const { def } of later) assert.ok(playerSteps(def) >= 6 && playerSteps(def) <= 20, `${def.id}: ${playerSteps(def)}`);
   });
 
   test('every tape scene has a spare beat', () => {
@@ -273,6 +281,57 @@ describe('the ideas hold', () => {
     assert.equal(endings('a2s5').length, 1);
   });
 
+  test('a2s7: the crate cannot stay on a plate, and opening the last door at the first chance shuts the Fool out', () => {
+    const { level } = scene('a2s7');
+    const all = endings('a2s7');
+    assert.equal(all.length, 1);
+    for (const final of all) {
+      assert.ok(!level.plates.some(([x, y]) => final.crates[0].x === x && final.crates[0].y === y), 'the crate ends off every plate');
+    }
+    fails('a2s7', ['LWWWLLWWLLLWWW', 'WWWWWWRRRRWWWW', 'LLDDUURRRRRRRW']); // everybody as early as possible
+    fails('a2s7', ['LWWWLLWWWWWWWW', 'WWWWWWRRRRWWWW', 'LLDDUURRRRRRRW']); // the crate left on the plate as a doorstop
+  });
+
+  test('a2s8: one ending, in billing order; a Fool who pushes the crate on through shuts the Lead out', () => {
+    const { level, def } = scene('a2s8');
+    const all = endings('a2s8');
+    assert.equal(all.length, 1);
+    const [lead, rival, fool] = all[0].actors;
+    assert.ok(lead.x < rival.x && rival.x < fool.x && lead.y === fool.y);
+    // The Fool wedges the crate and goes straight on; The Rival lets The Lead out; the door is shut by then.
+    fails('a2s8', ['WWUDWWWDDLLLLL', 'DWDWDLDWWWWWWW', 'WWLLLLLLWWWWWW']);
+    // Without the crate there is no way at all: nobody else can reach the dressing-room plate.
+    const noCrate = solve(bare(def, { map: def.map.map((row) => row.replace('o', '.')) }));
+    assert.deepEqual([noCrate.solved, noCrate.exhaustive], [false, true]);
+    assert.equal(level.roles, 3);
+  });
+
+  test('a3s8: the tape wedges the crate in both endings; racing for the door without stopping the tape fails', () => {
+    const { level, def } = scene('a3s8');
+    const all = endings('a3s8');
+    assert.equal(all.length, 2, 'The Rival and The Queen can change places');
+    const [bx, by] = level.plates.find(([, , colour]) => colour === 'b');
+    const [cx, cy] = level.crates[0];
+    for (const final of all) {
+      assert.deepEqual([final.crates[0].x, final.crates[0].y], [bx, by], 'the crate ends on the far plate');
+      assert.deepEqual([final.actors[0].x, final.actors[0].y], [cx, cy], 'the tape ends where the crate stood');
+      assert.equal(final.actors[0].flubs, 1);
+    }
+    fails('a3s8', [...def.given, 'LLLLLLLLWWWWW', 'WWWWWWRWRRRRW', 'WWWWWWWWWWRRR']);
+  });
+
+  test('a3s9: whoever stands at the front has to be the highest-numbered role left, and takes the side passage', () => {
+    const { def } = scene('a3s9');
+    assert.equal(endings('a3s9').length, 1);
+    // The Rival runs the errand and The Queen, still at the front, goes in when the door opens: nobody can follow.
+    fails('a3s9', [...def.given, 'LUUWDDWLLLLL', 'WLWWWWWWLLLL', 'WWWWWWWLLLLW']);
+    const swapped = (from, to) => bare(def, { map: def.map.map((row) => row.replace(from, to)) });
+    const solvable = (level) => dsolve(level, { fixed: def.given }).solved;
+    assert.equal(solvable(swapped('4.23', '3.24')), true, 'The Fool at the front: The Fool takes the passage');
+    assert.equal(solvable(swapped('4.23', '4.32')), false, 'The Fool ahead of The Rival: no way to change places');
+    assert.equal(solvable(swapped('4.23', '3.42')), false, 'The Rival at the back: two would have to stand aside');
+  });
+
   test('a3s1: following the tape instead of cutting in front of it changes nothing', () => {
     fails('a3s1', ['RRRRRRW', 'WWURRUW']);
     fails('a3s1', ['RRRRRRW', 'UWRRUWW']);
@@ -289,8 +348,8 @@ describe('the ideas hold', () => {
     for (const final of endings('a3s7')) assert.deepEqual([final.actors[0].x, final.actors[0].y], [px, py]);
   });
 
-  test('a3s8: several ways to take the bow, and every one needs both tapes to flub', () => {
-    const { level, tapes } = scene('a3s8');
+  test('a3s10: several ways to take the bow, and every one needs both tapes to flub', () => {
+    const { level, tapes } = scene('a3s10');
     const result = dsolve(level, { fixed: tapes });
     assert.ok(result.all.length > 1, 'more than one way to take the bow');
     for (const ending of result.all) {
@@ -488,6 +547,43 @@ describe('nudges (PRD 4.7)', () => {
     assert.ok(s.end(1)[0] < s.end(0)[0] && s.end(0)[0] < s.end(2)[0], 'The Rival moved along the marks');
   });
 
+  test('a2s7: the crate waits on the plate; The Rival goes in late and reaches the inner plate as The Fool reaches the door', () => {
+    const s = run('a2s7');
+    const [a, b, c] = ['a', 'b', 'c'].map((colour) => s.plate(colour));
+    const crateOn = ([x, y]) => s.states.flatMap((state, beat) => (state.crates[0].x === x && state.crates[0].y === y ? [beat] : []));
+    const gate = s.door('a');
+    assert.ok(s.on(crateOn(gate)[0] - 1, 2, a), 'The Fool is on the cellar plate when the crate goes through the first door');
+    const waits = crateOn(b);
+    assert.ok(waits.length >= 5, `the crate stands on the plate for ${waits.length} beats`);
+    const rivalIn = s.arrives(1, s.door('b'));
+    assert.ok(rivalIn > waits[0] + 1, 'The Rival does not go in at the first chance');
+    const onInner = s.arrives(1, c);
+    const [dx, dy] = s.door('b');
+    assert.deepEqual(s.at(onInner, 2), [dx - 1, dy], 'The Fool is beside the door when The Rival steps onto the inner plate');
+    const foolIn = s.arrives(2, s.door('b'));
+    assert.ok(s.states[foolIn - 1].openDoors.b, 'the plate is still held down as The Fool steps in');
+    assert.equal(s.arrives(0, s.door('c')), s.arrives(1, c) + 2, 'the crate goes through the last door first, The Lead behind it');
+    const pocket = [s.end(0)[0] - 1, s.end(0)[1]];
+    assert.deepEqual(s.crate(), pocket);
+    assert.ok(s.end(1)[0] > s.end(2)[0], 'The Rival, first in, takes the far mark');
+  });
+
+  test('a2s8: two pushers bring the crate to the doorway, The Fool lets The Lead out, and they go through in order', () => {
+    const s = run('a2s8');
+    const pushes = s.events.flat().filter((e) => e.type === 'push');
+    assert.deepEqual([...new Set(pushes.map((e) => `${e.role}${e.action}`))], ['1D', '2L', '0L'], 'down, into the doorway, through');
+    const d = s.door('a');
+    const wedged = s.states.findIndex((state) => state.crates[0].x === d[0] && state.crates[0].y === d[1]);
+    assert.ok(s.on(wedged - 1, 0, s.plate('a')), 'the stage door is open because The Lead is on the plate');
+    const leadOut = s.arrives(0, s.door('b'));
+    assert.ok(leadOut > wedged && s.on(leadOut - 1, 2, s.plate('b')), 'The Fool is on the plate as The Lead leaves the dressing room');
+    const through = [0, 1, 2].map((role) => s.arrives(role, d));
+    assert.equal(s.leaves(0, d, through[0]), through[1], 'The Rival steps in as The Lead steps out');
+    assert.equal(s.leaves(1, d, through[1]), through[2], 'The Fool steps in as The Rival steps out');
+    assert.ok(s.end(0)[0] < s.end(1)[0] && s.end(1)[0] < s.end(2)[0]);
+    assert.deepEqual(s.crate(), [s.end(0)[0] - 1, s.end(0)[1]]);
+  });
+
   test('a3s1: up into the corridor on the first beat, the tape loses its next step and stops one tile short', () => {
     const s = run('a3s1');
     assert.equal(s.def.solution[1][0], 'U');
@@ -560,8 +656,46 @@ describe('nudges (PRD 4.7)', () => {
     assert.ok(s.end(2)[0] > s.end(1)[0]);
   });
 
-  test('a3s8: one cut-in makes both tapes stumble; The Fool holds the orange plate for The Queen; the crate ends on the pit plate', () => {
+  test('a3s8: The Queen stops the tape on the plate, the tape wedges the crate, and each door is opened for the next role', () => {
     const s = run('a3s8');
+    const [beat] = s.flubs(0);
+    assert.equal(s.flubs(0).length, 1);
+    assert.ok(s.on(beat - 1, 0, s.plate('a')), 'the tape is standing on the plate when it is stopped');
+    const flub = s.events[beat - 1].find((e) => e.type === 'flub');
+    assert.ok(s.on(beat - 1, 3, flub.to), 'The Queen is at the corner');
+    const pushes = s.events.flat().filter((e) => e.type === 'push');
+    assert.deepEqual(pushes.map((e) => `${e.role}${e.action}`), ['0D', '1L', '1L', '1L', '1L']);
+    assert.deepEqual(pushes[0].to, s.door('a'), 'the tape pushes the crate into the doorway');
+    assert.deepEqual(s.crate(), s.plate('b'));
+    const crateDown = s.states.findIndex((state) => state.crates[0].x === s.plate('b')[0] && state.crates[0].y === s.plate('b')[1]);
+    assert.ok(s.arrives(2, s.door('b')) > crateDown, 'The Fool goes through once the crate is on the far plate');
+    const queenIn = s.arrives(3, s.door('c'));
+    assert.ok(s.on(queenIn - 1, 2, s.plate('c')), 'The Fool is on the plate as The Queen steps into the doorway');
+  });
+
+  test('a3s9: The Queen stops the tape for one beat, the door opens a beat late, and they go in on one another\'s coat-tails', () => {
+    const s = run('a3s9');
+    const [beat] = s.flubs(0);
+    assert.equal(s.flubs(0).length, 1);
+    const flub = s.events[beat - 1].find((e) => e.type === 'flub');
+    assert.ok(s.on(beat - 1, 3, flub.to), 'The Queen is the one in the way');
+    assert.ok(!s.on(beat + 1, 3, flub.to), 'and for one beat only');
+    const solo = runTake(s.level, s.def.given).states;
+    const p = s.plate('a');
+    const untouched = solo.findIndex((state) => state.actors[0].x === p[0] && state.actors[0].y === p[1]);
+    assert.equal(s.arrives(0, p), untouched + 1, 'the tape treads on the plate a beat late');
+    const d = s.door('a');
+    const order = [1, 2, 3].map((role) => s.arrives(role, d));
+    assert.equal(order[0], s.arrives(0, p) + 1, 'The Rival goes in on the one beat the door is open');
+    assert.equal(s.leaves(1, d, order[0]), order[1], 'The Fool steps in as The Rival steps out');
+    assert.equal(s.leaves(2, d, order[1]), order[2], 'The Queen steps in as The Fool steps out');
+    assert.ok(s.level.marks.some(([x, y]) => x === s.end(0)[0] && y === s.end(0)[1]), 'the tape stops on its mark');
+    const alone = runTake(s.level, [...s.def.given, s.def.solution[1]]).events.flat();
+    assert.ok(alone.some((e) => e.type === 'bump' && e.role === 1), 'recorded alone, The Rival walks into a shut door');
+  });
+
+  test('a3s10: one cut-in makes both tapes stumble; The Fool holds the orange plate for The Queen; the crate ends on the pit plate', () => {
+    const s = run('a3s10');
     assert.equal(s.flubs(0).length, 1);
     assert.equal(s.flubs(1).length, 1);
     assert.ok(s.flubs(0)[0] < s.flubs(1)[0]);

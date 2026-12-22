@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { LEVELS } from '../src/levels.js';
 import {
-  STORAGE_KEY, createStore, defaultSave, parseSave, progressSummary, recordSkip, recordSolve, serialiseSave, setHelp, setProgress,
+  SAVE_VERSION, STORAGE_KEY, createStore, defaultSave, parseSave, progressSummary, recordSkip, recordSolve, serialiseSave, setHelp, setProgress,
 } from '../src/ui/storage.js';
 
 test('a save survives a round trip', () => {
@@ -35,6 +36,45 @@ test('F29: a newer save is not trusted, an unversioned one is read, unknown ids 
   const proto = parseSave('{"solved":{"__proto__":{"clean":true},"a":{"clean":true}}}');
   assert.deepEqual(Object.keys(proto.solved), ['a']);
   assert.equal(Object.getPrototypeOf(proto.solved), Object.prototype);
+});
+
+test('a version 1 save keeps its place: the old a3s8 (Curtain Call) is read as a3s10, and the new a3s8 is unplayed', () => {
+  const ids = LEVELS.map((level) => level.id);
+  const v1 = {
+    version: 1,
+    solved: { a2s6: { clean: true, brisk: true, steps: 21 }, a3s7: { improv: true, steps: 18 }, a3s8: { improv: true, brisk: true, steps: 23 } },
+    skipped: { a3s8: true, a3s6: true },
+    help: { a3s8: { fails: 3, shown: 1 } },
+    progress: { id: 'a3s8', recorded: ['RRWWWRRWRRRDD'], live: 'WW' },
+    settings: { muted: true },
+  };
+  const save = parseSave(JSON.stringify(v1), ids);
+  assert.deepEqual(Object.keys(save.solved).sort(), ['a2s6', 'a3s10', 'a3s7']);
+  assert.deepEqual(save.solved.a3s10, { clean: false, improv: true, brisk: true, steps: 23 });
+  assert.equal(save.solved.a3s8, undefined, 'the new scene with the old id is not solved');
+  assert.deepEqual(save.skipped, { a3s6: true }, 'a solved scene is not skipped, under either id');
+  assert.deepEqual(save.help, { a3s10: { fails: 3, shown: 1 } });
+  assert.deepEqual(save.progress, { id: 'a3s10', recorded: ['RRWWWRRWRRRDD'], live: 'WW' });
+  assert.equal(save.settings.muted, true);
+  // The saved rehearsal still fits the scene it was recorded in.
+  const finale = LEVELS.find((level) => level.id === 'a3s10');
+  assert.equal(finale.title, 'Curtain Call');
+  assert.equal(save.progress.recorded[0].length, finale.beats);
+  // A save with no version is as old as version 1; a skip and a count move with the scene too.
+  const unversioned = parseSave(JSON.stringify({ skipped: { a3s8: true }, help: { a3s8: { fails: 2, shown: 0 } } }), ids);
+  assert.deepEqual([unversioned.skipped, unversioned.help], [{ a3s10: true }, { a3s10: { fails: 2, shown: 0 } }]);
+  // Written back, it is a version 2 save and is not renamed a second time.
+  const again = parseSave(serialiseSave(save), ids);
+  assert.deepEqual(again, save);
+  assert.equal(JSON.parse(serialiseSave(save)).version, SAVE_VERSION);
+  const fresh = parseSave(JSON.stringify({ version: 2, solved: { a3s8: { improv: true } } }), ids);
+  assert.deepEqual(Object.keys(fresh.solved), ['a3s8'], 'a3s8 in a new save is the new scene');
+  // The scenes an old save has never seen are open or locked like any others, and nothing is lost.
+  const oldIds = [6, 6, 8].flatMap((size, act) => Array.from({ length: size }, (_, i) => `a${act + 1}s${i + 1}`));
+  const every = Object.fromEntries(oldIds.map((id) => [id, { clean: true }]));
+  const done = parseSave(JSON.stringify({ version: 1, solved: every }), ids);
+  assert.equal(Object.keys(done.solved).length, 20);
+  assert.deepEqual(ids.filter((id) => !done.solved[id]), ['a2s7', 'a2s8', 'a3s8', 'a3s9']);
 });
 
 test('F11: the rehearsal in progress is saved, read back and validated', () => {

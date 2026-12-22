@@ -6,7 +6,7 @@ Entry for the PWR Global Build Challenge, Season 1 (game jam). Rules: https://pw
 You are the only actor in a theatre company, and tonight's play has four roles. Rehearse each role in its own take. Every earlier take replays beside you, beat for beat, so you share the stage with yourself. Hold a door for the person you were a minute ago. Get every role onto its mark by the time the curtain falls.
 
 ## 2. Who it is for
-Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first session, 30 to 45 minutes to finish). It must be playable by a judge in a browser with no install, on keyboard or touch.
+Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first session, 30 to 45 minutes for the first 20 scenes; the four harder scenes of section 13 are not timed). It must be playable by a judge in a browser with no install, on keyboard or touch.
 
 ## 3. Judging targets (from the rules)
 | Criterion | Weight | What we do about it |
@@ -51,7 +51,7 @@ Puzzle players who like short, clean logic puzzles (5 to 15 minutes for a first 
 - Scenes the player records alone offer two optional ribbons: **Clean** (no flubs in the final run) and **Brisk** (total moves across all roles at or under the scene's par).
 - A **move** is any action other than a wait, whether or not it gets anywhere: walking into a wall is a move. That is what the solver minimises to find par, so it is what the play screen counts, under the label "Moves". Waits are free.
 - Scenes with tapes can only be solved by making a tape flub. They replace Clean with **Improv**, awarded for solving, and say so.
-- A scene has a par, and so a Brisk ribbon, only where par can be missed without throwing a move away. In a tape scene the tapes fix the timing, so that means some other solved ending must cost more moves than the best one. Seven of the eight tape scenes have no such ending: they have `par: null`, show no par and offer Improv alone. The finale has endings from 23 to 29 moves and keeps both ribbons.
+- A scene has a par, and so a Brisk ribbon, only where par can be missed without throwing a move away. In a tape scene the tapes fix the timing, so that means some other solved ending must cost more moves than the best one. Eight of the ten tape scenes have no such ending: they have `par: null`, show no par and offer Improv alone. Two keep both ribbons: a3s8 (endings of 20 and 24 moves) and the finale (23 to 29).
 
 ### 4.7 Stuck players
 A player who cannot solve a scene must still be able to see the rest of the game.
@@ -62,10 +62,10 @@ A player who cannot solve a scene must still be able to see the rest of the game
 - The count of failed curtains, the nudges already shown and the skipped scenes are saved with the rest of the progress.
 
 ## 5. Content
-- 3 acts, about 20 scenes in total.
-  - Act I (5 or 6 scenes): moving, marks, takes, plates and doors.
-  - Act II (6 scenes): crates, two door colours, timing.
-  - Act III (8 scenes): tapes and flubs on purpose, three and four roles.
+- 3 acts, 24 scenes in total.
+  - Act I (6 scenes): moving, marks, takes, plates and doors.
+  - Act II (8 scenes): crates, two and three door colours, timing. The last two record three roles and are built so that the first plan fails.
+  - Act III (10 scenes): tapes and flubs on purpose, three and four roles. The two before the finale record three roles beside one tape.
 - Each scene has a short stage direction and two nudges for players who are stuck (4.7). In Act I the direction may say who does what, because that act teaches. From Act II on it sets the scene and the goal and no more; the first nudge points at the idea and the second says who does what.
 - Every scene ships with a stored solution that the test suite replays.
 
@@ -149,3 +149,9 @@ createSession(level) -> Session
 - Side layout for landscape windows up to 859 px high, and all-wall map edges tucked behind the curtains, so that maps are drawn larger (section 6, R03).
 - Stage directions in Acts II and III no longer say who does what; the nudges carry that (section 5).
 - With a rehearsal saved, the title button reads "Continue" and opens that scene, and the scene list marks it "In rehearsal" (R06). "Prev role" shows "clears A's take" on the button (R07).
+
+## 13. Changes after the fourth review, scenes (2026-12-22, run 4)
+- Four harder scenes: a2s7 "Hold, Please" and a2s8 "Top Billing" close Act II, a3s8 "The Unwitting Stagehand" and a3s9 "In Order of Appearance" come before the finale, which is now a3s10 (section 5). 24 scenes, 300 player key presses in a perfect run, 40 ribbons. No rule changed.
+- a3s8 has two endings of different cost, so it is the second tape scene with a par and a Brisk ribbon (section 4.6).
+- Saved progress is version 2. A version 1 save has its entry for the old a3s8 (Curtain Call) read as a3s10; the four new scenes read as not yet played.
+- Play time is not re-measured: the new scenes have not been played blind (see `docs/KNOWN_LIMITATIONS.md`).
