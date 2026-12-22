@@ -6,8 +6,12 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=src/core/*.js tests/*.test.js",
+    "coverage": "node tests/coverage.mjs",
     "serve": "node tools/serve.mjs",
-    "e2e": "node tests/e2e/smoke.mjs"
+    "e2e": "node tests/e2e/smoke.mjs",
+    "screenshots": "node tests/e2e/smoke.mjs --screenshots"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
   }
 }

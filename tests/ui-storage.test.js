@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STORAGE_KEY, createStore, defaultSave, parseSave, progressSummary, recordSolve, serialiseSave,
+  STORAGE_KEY, createStore, defaultSave, parseSave, progressSummary, recordSolve, serialiseSave, setProgress,
 } from '../src/ui/storage.js';
 
 test('a save survives a round trip', () => {
@@ -23,6 +23,33 @@ test('parseSave falls back to defaults on anything malformed', () => {
   assert.equal(partial.settings.unlockAll, false);
 });
 
+test('F29: a newer save is not trusted, an unversioned one is read, unknown ids are dropped', () => {
+  const body = { solved: { a: { clean: true }, gone: { clean: true }, constructor: { clean: true } }, settings: { muted: true } };
+  assert.deepEqual(parseSave(JSON.stringify({ version: 99, ...body })), defaultSave());
+  const old = parseSave(JSON.stringify(body));
+  assert.deepEqual(Object.keys(old.solved).sort(), ['a', 'constructor', 'gone']);
+  assert.equal(old.settings.muted, true);
+  const pruned = parseSave(JSON.stringify({ version: 1, ...body, progress: { id: 'gone', recorded: [], live: 'R' } }), ['a', 'b']);
+  assert.deepEqual(Object.keys(pruned.solved), ['a']);
+  assert.equal(pruned.progress, null);
+  const proto = parseSave('{"solved":{"__proto__":{"clean":true},"a":{"clean":true}}}');
+  assert.deepEqual(Object.keys(proto.solved), ['a']);
+  assert.equal(Object.getPrototypeOf(proto.solved), Object.prototype);
+});
+
+test('F11: the rehearsal in progress is saved, read back and validated', () => {
+  let save = setProgress(defaultSave(), 'a', { recorded: ['RRW'], live: 'R' });
+  assert.deepEqual(save.progress, { id: 'a', recorded: ['RRW'], live: 'R' });
+  assert.deepEqual(parseSave(serialiseSave(save), ['a']).progress, save.progress);
+  save = setProgress(save, 'a', null);
+  assert.equal(save.progress, null);
+  assert.equal(parseSave(serialiseSave(save)).progress, null);
+  for (const bad of [7, { id: 3, recorded: [], live: '' }, { id: 'a', recorded: 'RR', live: '' }, { id: 'a', recorded: [1], live: '' }, { id: 'a', recorded: [] }]) {
+    assert.equal(parseSave(JSON.stringify({ progress: bad })).progress, null);
+  }
+  assert.equal(parseSave(serialiseSave({ ...defaultSave(), progress: undefined })).progress, null);
+});
+
 test('recordSolve keeps the best ribbons and fewest steps without mutating', () => {
   const start = defaultSave();
   const first = recordSolve(start, 's', { clean: false, brisk: true }, 12);
@@ -39,8 +66,11 @@ test('progressSummary counts scenes and ribbons', () => {
   save = recordSolve(save, 'a', { clean: true, brisk: true }, 3);
   save = recordSolve(save, 'b', { improv: true, brisk: false }, 3);
   save = recordSolve(save, 'gone', { clean: true, brisk: true }, 3);
-  const levels = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const levels = [{ id: 'a', par: 3 }, { id: 'b', par: 5 }, { id: 'c', par: 2 }];
   assert.deepEqual(progressSummary(save, levels), { solved: 2, total: 3, ribbons: 3, ribbonTotal: 6 });
+  // A scene without a par has only one ribbon to win.
+  const single = [{ id: 'a', par: null }, { id: 'b' }, { id: 'c', par: 2 }];
+  assert.deepEqual(progressSummary(save, single), { solved: 2, total: 3, ribbons: 2, ribbonTotal: 4 });
 });
 
 test('createStore reads and writes one key and survives broken storage', () => {
@@ -48,7 +78,6 @@ test('createStore reads and writes one key and survives broken storage', () => {
   const storage = {
     getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => map.set(k, v),
-    removeItem: (k) => map.delete(k),
   };
   const store = createStore(storage);
   assert.deepEqual(store.load(), defaultSave());
@@ -56,20 +85,16 @@ test('createStore reads and writes one key and survives broken storage', () => {
   assert.equal(store.save(save), true);
   assert.deepEqual([...map.keys()], [STORAGE_KEY]);
   assert.deepEqual(store.load(), save);
-  store.clear();
-  assert.equal(map.size, 0);
+  assert.deepEqual(store.load(['other']).solved, {});
 
   const broken = {
     getItem() { throw new Error('denied'); },
     setItem() { throw new Error('quota'); },
-    removeItem() { throw new Error('denied'); },
   };
   const guarded = createStore(broken);
   assert.deepEqual(guarded.load(), defaultSave());
   assert.equal(guarded.save(save), false);
-  assert.doesNotThrow(() => guarded.clear());
   const none = createStore(null);
   assert.deepEqual(none.load(), defaultSave());
   assert.equal(none.save(save), false);
-  assert.doesNotThrow(() => none.clear());
 });

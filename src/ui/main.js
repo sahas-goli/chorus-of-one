@@ -5,16 +5,15 @@ import { parseLevel } from '../core/level.js';
 import { createAudio } from './audio.js';
 import { attachKeyboard } from './input.js';
 import { ICONS, rosette } from './icons.js';
-import { groupByAct, nextSceneIndex, roman, unlockedFlags } from './model.js';
+import { Attract } from './attract.js';
+import { ribbonKinds } from './flow.js';
+import { escapeHtml, groupByAct, nextSceneIndex, pickAttractScene, roman, unlockedFlags } from './model.js';
 import { PlayScreen } from './play.js';
 import { TitleRenderer, drawThumbnail } from './render.js';
-import { createStore, defaultSave, progressSummary, recordSolve } from './storage.js';
+import { createStore, defaultSave, progressSummary, recordSolve, setProgress } from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const escapeHtml = (text) =>
-  String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
-
 function safeLocalStorage() {
   try {
     return globalThis.localStorage ?? null;
@@ -33,8 +32,8 @@ async function loadLevels() {
 
 function boot({ defs, levels }) {
   const store = createStore(safeLocalStorage());
-  let save = store.load();
   const ids = levels.map((level) => level.id);
+  let save = store.load(ids);
   const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const reduced = () => save.settings.reducedMotion ?? Boolean(motionQuery?.matches);
   const audio = createAudio({ muted: save.settings.muted });
@@ -87,10 +86,17 @@ function boot({ defs, levels }) {
     announce,
     getSettings: () => ({ reduced: reduced(), seenControls: save.settings.seenControls }),
     onSolved: (index, ribbons, steps) => {
-      save = recordSolve(save, ids[index], ribbons, steps);
+      save = setProgress(recordSolve(save, ids[index], ribbons, steps), ids[index], null);
       save.settings.seenControls = true;
       persist();
     },
+    // One rehearsal is kept: the scene being played. It comes back on reload or re-entry.
+    onProgress: (index, progress) => {
+      if (!progress && save.progress?.id !== ids[index]) return;
+      save = setProgress(save, ids[index], progress);
+      persist();
+    },
+    getProgress: (index) => (save.progress?.id === ids[index] ? save.progress : null),
     onExit: (where) => {
       if (where === 'finale') show('credits', { finale: true });
       else show('select');
@@ -100,6 +106,10 @@ function boot({ defs, levels }) {
   /* ---------------------------------------------------------- screens */
   const screens = ['loading', 'title', 'select', 'play', 'credits'];
   const titleRenderer = new TitleRenderer($('title-canvas'));
+  const attractIndex = pickAttractScene(levels);
+  const attract = attractIndex >= 0 ? new Attract($('attract-canvas'), levels[attractIndex]) : null;
+  if (!attract) $('attract').hidden = true;
+  let lastTitleDraw = -Infinity;
 
   function show(name, options = {}) {
     if (screen === 'play' && name !== 'play') play.leave();
@@ -107,6 +117,7 @@ function boot({ defs, levels }) {
     for (const id of screens) $(`screen-${id}`).hidden = id !== name;
     document.body.dataset.screen = name;
     if (name === 'title') {
+      attract?.restart();
       $('btn-play').textContent = Object.keys(save.solved).length ? 'Continue' : 'Play';
       $('btn-play').focus({ preventScroll: true });
     } else if (name === 'select') {
@@ -120,7 +131,7 @@ function boot({ defs, levels }) {
       $('screen-credits').scrollTop = 0;
       document.querySelector('#screen-credits .icon-btn').focus({ preventScroll: true });
     } else if (name === 'play') {
-      play.loadScene(options.index);
+      play.loadScene(options.index, { fresh: Boolean(options.fresh) });
     }
   }
 
@@ -133,7 +144,7 @@ function boot({ defs, levels }) {
     host.innerHTML = '';
     const actNames = {
       1: 'Rehearsal: marks, takes and held doors',
-      2: 'Props: trunks, plates and tight timing',
+      2: 'Props: crates, plates and tight timing',
       3: 'Improv: the tapes are locked, so get in their way',
     };
     for (const group of groupByAct(levels)) {
@@ -154,20 +165,22 @@ function boot({ defs, levels }) {
           card.setAttribute('aria-label', `Scene ${number}, locked. Solve the scene before it to open this one.`);
           card.innerHTML = `<span class="thumb thumb-locked">${ICONS.lock}</span><span class="card-no">Scene ${number}</span><span class="card-title">Locked</span>`;
         } else {
-          const tapes = Array.isArray(defs[index].given) ? defs[index].given.length : 0;
-          const firstKind = level.improv ? 'improv' : 'clean';
+          const tapes = level.given.length;
+          const kinds = ribbonKinds(level);
+          const firstKind = kinds[0];
           const firstEarned = Boolean(entry && (level.improv ? entry.improv : entry.clean));
-          const briskEarned = Boolean(entry?.brisk);
+          const hasBrisk = kinds.includes('brisk');
+          const briskEarned = hasBrisk && Boolean(entry?.brisk);
           const firstName = level.improv ? 'Improv' : 'Clean';
           const status = entry
-            ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}.`
+            ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}${hasBrisk ? `, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}` : ''}.`
             : 'Not solved yet.';
           card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${tapes ? `${tapes} of ${level.roles} roles on tape. ` : ''}${status}`);
           card.innerHTML = `<canvas class="thumb" aria-hidden="true"></canvas>
             <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}</span>
             <span class="card-title">${escapeHtml(level.title)}</span>
             <span class="card-meta">${level.roles} role${level.roles === 1 ? '' : 's'}${tapes ? ` · <span class="tape-inline">${ICONS.tape}${tapes} on tape</span>` : ` · ${level.beats} beats`}</span>
-            <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${rosette('brisk', briskEarned)}</span>`;
+            <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${hasBrisk ? rosette('brisk', briskEarned) : ''}</span>`;
           drawThumbnail(card.querySelector('canvas'), level);
         }
         grid.append(card);
@@ -208,6 +221,8 @@ function boot({ defs, levels }) {
   const settingsDialog = $('dlg-settings');
   const menuDialog = $('dlg-menu');
   const dialogOpen = () => settingsDialog.open || menuDialog.open;
+  // The scene stands still while a dialog is open: no curtain, card or replay runs on.
+  const syncPause = () => play.setPaused(dialogOpen());
   let resetArmed = false;
 
   function openSettings(from) {
@@ -219,6 +234,7 @@ function boot({ defs, levels }) {
     $('set-motion').checked = reduced();
     $('set-unlock').checked = save.settings.unlockAll;
     settingsDialog.showModal();
+    syncPause();
   }
   $('btn-settings').addEventListener('click', () => {
     audio.play('ui');
@@ -239,31 +255,34 @@ function boot({ defs, levels }) {
     if (!resetArmed) {
       resetArmed = true;
       $('btn-reset').textContent = 'Really reset?';
-      $('reset-note').textContent = 'This forgets every solved scene and ribbon. Press again to confirm.';
+      $('reset-note').textContent = 'This forgets every solved scene, ribbon and rehearsal. Sound and motion settings stay. Press again to confirm.';
       return;
     }
     resetArmed = false;
     const settings = { ...save.settings, unlockAll: false, seenControls: false };
     save = { ...defaultSave(), settings };
     persist();
-    $('set-unlock').checked = false;
-    $('btn-reset').textContent = 'Reset progress';
-    $('reset-note').textContent = 'Progress reset.';
-    $('btn-play').textContent = 'Play';
-    if (screen === 'select') buildSelect();
+    // Nothing on screen may refer to progress that no longer exists: back to the title.
+    returnTo = 'title';
+    settingsDialog.close();
+    show('title');
+    announce('Progress reset. Sound and motion settings were kept.');
   });
   settingsDialog.addEventListener('close', () => {
-    if (returnTo === 'menu') openMenu();
+    if (returnTo === 'menu' && screen === 'play') openMenu();
+    syncPause();
   });
 
   function openMenu() {
     if (screen !== 'play' || dialogOpen()) return;
     menuDialog.returnValue = 'resume';
     menuDialog.showModal();
+    syncPause();
   }
   menuDialog.addEventListener('close', () => {
     const choice = menuDialog.returnValue;
-    if (choice === 'restart') play.loadScene(play.index);
+    syncPause();
+    if (choice === 'restart') play.loadScene(play.index, { fresh: true });
     else if (choice === 'scenes') show('select');
     else if (choice === 'title') show('title');
     else if (choice === 'settings') openSettings('menu');
@@ -303,8 +322,17 @@ function boot({ defs, levels }) {
 
   /* ------------------------------------------------------------- loop */
   function frame(now) {
-    if (screen === 'play') play.frame(now);
-    else if (screen === 'title') titleRenderer.draw(now, reduced());
+    if (screen === 'play') play.frame();
+    else if (screen === 'title') {
+      // The curtain backdrop only sways gently: thirty frames a second is plenty, and with
+      // reduced motion it is drawn once per size.
+      const still = reduced();
+      if (titleRenderer.resize() || (!still && now - lastTitleDraw >= 33) || lastTitleDraw < 0) {
+        lastTitleDraw = now;
+        titleRenderer.draw(now, still);
+      }
+      attract?.frame(now, still);
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -328,6 +356,8 @@ function boot({ defs, levels }) {
         return play.summary();
       },
       solveWith: (scripts) => play.solveWith(scripts),
+      attract: () => (attract ? { sceneId: attract.level.id, beat: attract.beat, still: attract.still } : null),
+      progress: () => save.progress,
       skip: () => play.skip(),
       state: () => ({ screen, solved: Object.keys(save.solved), ...play.summary() }),
     };

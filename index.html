@@ -30,6 +30,10 @@
           <button id="btn-credits" class="btn" type="button">Credits</button>
         </nav>
       </div>
+      <div id="attract" class="attract" aria-hidden="true">
+        <canvas id="attract-canvas" class="attract-canvas"></canvas>
+        <p class="attract-caption">Now showing: one actor, every role</p>
+      </div>
     </section>
 
     <section id="screen-select" class="screen screen-select" hidden aria-labelledby="select-heading">
@@ -49,7 +53,7 @@
         <div class="scene-heading">
           <p id="scene-no" class="scene-no"></p>
           <h2 id="scene-title" class="scene-title"></h2>
-          <p id="scene-direction" class="direction"></p>
+          <button id="scene-direction" class="direction" type="button" aria-expanded="false" title="Stage direction (press to show all of it)"></button>
         </div>
       </header>
 
@@ -66,8 +70,14 @@
 
       <div class="track-panel">
         <div class="track-head">
-          <p id="take-status" class="take-status"></p>
-          <p id="beat-status" class="beat-status"></p>
+          <div class="track-status">
+            <p id="take-status" class="take-status"></p>
+            <p id="beat-status" class="beat-status"></p>
+          </div>
+          <div id="tape-tools" class="tape-tools" hidden>
+            <button id="btn-tapes" class="chip-btn" type="button" data-cmd="tapes" aria-pressed="false" aria-label="Watch tapes" title="Watch the tapes run alone (T)"><span data-icon="tape"></span><span class="chip-label">Watch tapes</span><kbd>T</kbd></button>
+            <button id="btn-paths" class="chip-btn" type="button" data-cmd="paths" aria-pressed="true" aria-label="Tape paths on the floor" title="Show or hide the tape paths on the floor (G)"><span data-icon="paths"></span><span class="chip-label">Paths</span><kbd>G</kbd></button>
+          </div>
         </div>
         <div id="beat-track" class="beat-track" role="table" aria-label="Beat track: one row per role, one cell per beat"></div>
       </div>
@@ -103,10 +113,11 @@
         <h3>How to play</h3>
         <ul class="howto">
           <li>Each take, you play one role for a fixed number of beats. Earlier roles replay beside you, beat for beat.</li>
-          <li>The scene works when every tape mark has an actor on it as the curtain falls.</li>
-          <li>Plates open doors of the same colour and symbol while someone, or a trunk, stands on them.</li>
+          <li>The scene works when every mark (the cross on the floor) has an actor on it as the curtain falls.</li>
+          <li>Plates open doors of the same colour and symbol while someone, or a crate, stands on them.</li>
           <li>Block an earlier self and it <em>flubs</em>: it stays put, then carries on with its script from there.</li>
-          <li>Keys: arrows or WASD move, Space waits, Z undoes, R retakes, P goes back a role, H holds to the curtain, M mutes.</li>
+          <li>In the third act some roles are already on tape. You cannot re-record them, only get in their way. Watch tapes plays them alone.</li>
+          <li>Keys: arrows or WASD move, Space waits, Z undoes (and brings back a take you just cleared), R retakes, P goes back a role, H holds to the curtain, T watches the tapes, G shows their paths, M mutes.</li>
           <li>Touch: swipe on the stage to move, tap it to wait.</li>
         </ul>
         <button class="btn btn-primary" type="button" data-nav="title">Back to title</button>

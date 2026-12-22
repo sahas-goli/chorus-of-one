@@ -54,6 +54,9 @@ function checkSaved(level, recorded, live) {
   if (recorded.some((script) => !isScript(script) || script.length !== level.beats)) {
     throw new Error(`Recorded scripts must be ${level.beats} actions of U, D, L, R, W`);
   }
+  if (level.given.some((script, role) => recorded[role] !== script)) {
+    throw new Error(`Recorded scripts must begin with the scene's ${level.given.length} taped script(s)`);
+  }
   if (!isScript(live) || live.length > level.beats) {
     throw new Error(`Live script must be at most ${level.beats} actions of U, D, L, R, W`);
   }
@@ -67,11 +70,13 @@ function checkSaved(level, recorded, live) {
  *
  * @param {Level} level
  * @param {{recorded?: string[], live?: string}} [saved] full scripts of the roles already
- *   recorded, and the live role's actions so far
+ *   recorded (they must begin with the scene's taped scripts, `level.given`, which are also
+ *   the default), and the live role's actions so far
  * @returns {Session}
  */
 export function createSession(level, saved = {}) {
-  let recorded = [...(saved.recorded ?? [])];
+  const locked = level.given.length;
+  let recorded = [...(saved.recorded ?? level.given)];
   let live = saved.live ?? '';
   checkSaved(level, recorded, live);
   let take = runTake(level, [...recorded, live]);
@@ -93,6 +98,7 @@ export function createSession(level, saved = {}) {
   /**
    * @typedef {object} Session
    * @property {Level} level
+   * @property {number} locked number of leading roles on tape (level.given.length)
    * @property {number} liveRole 0-based role being played
    * @property {number} beat beats played in the current take
    * @property {State} state current state
@@ -109,6 +115,10 @@ export function createSession(level, saved = {}) {
    */
   return {
     level,
+    /** Number of leading roles that are on tape and cannot be re-recorded. */
+    get locked() {
+      return locked;
+    },
     get liveRole() {
       return recorded.length;
     },
@@ -188,10 +198,11 @@ export function createSession(level, saved = {}) {
 
     /**
      * Discards the current take and the previous role's recording; that role is live again.
-     * @returns {boolean} false when the first role is already live
+     * Taped roles are locked: they are never discarded.
+     * @returns {boolean} false when the first role the player records is already live
      */
     previousRole() {
-      if (recorded.length === 0) return false;
+      if (recorded.length <= locked) return false;
       setScripts(recorded.slice(0, -1), '');
       return true;
     },

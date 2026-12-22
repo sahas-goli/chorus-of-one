@@ -392,3 +392,34 @@ describe('session determinism and isolation', () => {
     assert.deepEqual(session.recorded, ['RRRRW']);
   });
 });
+
+describe('tapes (given scripts)', () => {
+  const taped = parseLevel({ id: 'taped', beats: 5, map: ['#######', '#1.A.x#', '#2a####', '#3....#', '#######'], given: ['RRRRW'] });
+
+  test('a scene with tapes starts at the first role without one, and reports the lock', () => {
+    const session = createSession(taped);
+    assert.equal(session.locked, 1);
+    assert.equal(session.liveRole, 1);
+    assert.deepEqual(session.recorded, ['RRRRW']);
+    assert.equal(createSession(doorLevel).locked, 0);
+  });
+
+  test('previousRole stops at the lock but still discards the player\'s own takes', () => {
+    const session = createSession(taped);
+    assert.equal(session.previousRole(), false);
+    session.hold();
+    assert.equal(session.nextTake(), true);
+    assert.equal(session.liveRole, 2);
+    assert.equal(session.previousRole(), true);
+    assert.equal(session.liveRole, 1);
+    assert.equal(session.previousRole(), false);
+    assert.deepEqual(session.recorded, ['RRRRW']);
+  });
+
+  test('restoring must keep the tapes as the leading scripts', () => {
+    const restored = createSession(taped, { recorded: ['RRRRW', 'RWWWW'], live: 'R' });
+    assert.equal(restored.liveRole, 2);
+    assert.throws(() => createSession(taped, { recorded: [] }), /must begin with the scene's 1 taped script/);
+    assert.throws(() => createSession(taped, { recorded: ['WWWWW'] }), /must begin with the scene's 1 taped/);
+  });
+});

@@ -112,6 +112,10 @@ const invalid = [
   ['a solution script of the wrong length', base({ solution: ['RRRRRR', 'RR'] }), /script 2 has 2 actions; expected 6/],
   ['a solution script with bad actions', base({ solution: ['RRRRRX', 'WWWWWW'] }), /script 1 may only contain/],
   ['a non-string solution script', base({ solution: [null, 'WWWWWW'] }), /script 1 may only contain/],
+  ['given that is not a list', base({ given: 'RRRRRR' }), /given must be an array of fewer than 2 scripts/],
+  ['given for every role', base({ given: ['RRRRRR', 'WWWWWW'] }), /one role must be left to play/],
+  ['a given script of the wrong length', base({ given: ['RR'] }), /given script 1 has 2 actions; expected 6/],
+  ['a given script with bad actions', base({ given: ['RRRRR?'] }), /given script 1 may only contain/],
 ];
 
 for (const [name, def, pattern] of invalid) {
@@ -137,4 +141,14 @@ test('tile queries', () => {
   assert.ok(!isDoor('a') && !isDoor('#'));
   assert.ok(isScript('UDLRW') && isScript(''));
   assert.ok(!isScript('udlr') && !isScript(5) && !isScript('RX'));
+});
+
+test('given tapes are validated, copied and default to none', () => {
+  assert.deepEqual(parseLevel(base()).given, []);
+  assert.deepEqual(parseLevel(base({ given: null })).given, []);
+  const given = ['RRRRRR'];
+  const level = parseLevel(base({ given }));
+  assert.deepEqual(level.given, ['RRRRRR']);
+  assert.notEqual(level.given, given);
+  assert.ok(Object.isFrozen(level.given));
 });

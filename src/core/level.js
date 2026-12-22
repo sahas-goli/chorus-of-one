@@ -37,6 +37,7 @@ const SCRIPT_PATTERN = /^[UDLRW]*$/;
  * @property {[number, number, string][]} doors   [x, y, colour]
  * @property {number} roles
  * @property {string[]|null} solution
+ * @property {string[]} given   taped scripts of the leading roles, locked; [] for most scenes
  */
 
 /**
@@ -181,6 +182,25 @@ function checkSolution(def, roles) {
   return [...solution];
 }
 
+/**
+ * Taped scripts for the leading roles (PRD 4.5): full-length, well-formed, and at least
+ * one role left for the player.
+ */
+function checkGiven(def, roles) {
+  const { given } = def;
+  if (given === undefined || given === null) return [];
+  if (!Array.isArray(given) || given.length >= roles) {
+    fail(def, `given must be an array of fewer than ${roles} scripts (one role must be left to play)`);
+  }
+  given.forEach((script, role) => {
+    if (!isScript(script)) fail(def, `given script ${role + 1} may only contain U, D, L, R, W`);
+    if (script.length !== def.beats) {
+      fail(def, `given script ${role + 1} has ${script.length} actions; expected ${def.beats}`);
+    }
+  });
+  return [...given];
+}
+
 function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.values(value).forEach(deepFreeze);
@@ -191,7 +211,7 @@ function deepFreeze(value) {
 
 /**
  * Validates a level definition and turns it into an immutable Level.
- * @param {object} def `{ id, act, title, direction, beats, par, improv?, map, solution? }`
+ * @param {object} def `{ id, act, title, direction, beats, par, improv?, given?, map, solution? }`
  * @returns {Level}
  * @throws {Error} with a message naming the level and the problem
  */
@@ -221,5 +241,6 @@ export function parseLevel(def) {
     doors: scan.doors,
     roles: entrances.length,
     solution: checkSolution(def, entrances.length),
+    given: checkGiven(def, entrances.length),
   });
 }

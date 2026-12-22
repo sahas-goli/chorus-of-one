@@ -3,7 +3,8 @@
 `src/core/` is pure logic with no browser or Node APIs.
 
 ## level.js
-- `parseLevel(def) -> Level` (frozen). Adds `plates: [x,y,colour][]`, `doors: [x,y,colour][]`, `solution: string[]|null`; `par` is null if absent. Rejects more marks than roles.
+- `parseLevel(def) -> Level` (frozen). Adds `plates: [x,y,colour][]`, `doors: [x,y,colour][]`, `solution: string[]|null`, `given: string[]`; `par` is null if absent. Rejects more marks than roles.
+- `given` (PRD 4.5, tapes) is validated here and nowhere else: it must be an array of fewer scripts than the scene has roles (one role is left to play), each exactly `beats` actions of U, D, L, R, W. A malformed `given` throws; an absent one is `[]`.
 - `tileAt(level,x,y)`, `isPlate(tile)`, `isDoor(tile)`, `isScript(s)`, `COLOURS`.
 
 ## sim.js
@@ -18,9 +19,10 @@
   - `{type:'door', colour, open}`
 
 ## session.js
-- `createSession(level, saved?: {recorded?, live?})`
+- `createSession(level, saved?: {recorded?, live?})`. The session starts from `level.given`: the taped roles are recorded and the first role without a tape is live. A restored `saved.recorded` must begin with the scene's taped scripts, or it throws.
+- The session owns the tape lock: `previousRole()` returns false once only taped roles come before the live one, so a tape can never be discarded or re-recorded. `retake()` and `undo()` only ever touch the live take.
 - `act(a) -> Event[]|null`, `undo() -> bool`, `hold() -> Event[][]`, `retake()`, `previousRole() -> bool`, `nextTake() -> bool`
-- Getters: `level, liveRole, beat, state, states, events, lastEvents, recorded, live, status, canAdvance, flubs, steps, ribbons`
+- Getters: `level, locked` (number of taped roles)`, liveRole, beat, state, states, events, lastEvents, recorded, live, status, canAdvance, flubs, steps, ribbons`
 - `ribbons` is `{clean, brisk}` or `{improv: true, brisk}`, null until solved.
 - `computeRibbons(level, flubs, steps)`
 - `replayFrames(level, scripts) -> {states, events, flubs, steps, solved, ribbons}`

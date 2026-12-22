@@ -13,19 +13,38 @@ const KEY_COMMANDS = Object.freeze({
   r: 'retake',
   p: 'prev',
   h: 'hold',
+  t: 'tapes',
+  g: 'paths',
   enter: 'continue',
   escape: 'menu', esc: 'menu',
   m: 'mute',
 });
 
+/** Letter keys by physical position, so WASD and Z sit in the same place on any layout. */
+const CODE_COMMANDS = Object.freeze({
+  KeyW: 'U', KeyA: 'L', KeyS: 'D', KeyD: 'R',
+  KeyZ: 'undo', KeyR: 'retake', KeyP: 'prev', KeyH: 'hold', KeyT: 'tapes', KeyG: 'paths', KeyM: 'mute',
+});
+
 export const MOVES = Object.freeze(['U', 'D', 'L', 'R', 'W']);
 
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+/** Escapes text for use inside HTML. */
+export function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
+}
+
 /**
- * Maps a KeyboardEvent.key to a game command (PRD section 6), or null.
- * @param {string} key
+ * Maps a key press to a game command (PRD section 6), or null. Letter keys are matched on
+ * `event.code` (the physical key) when the browser gives one, everything else on
+ * `event.key`.
+ * @param {string} key KeyboardEvent.key
+ * @param {string} [code] KeyboardEvent.code
  * @returns {string|null}
  */
-export function keyToCommand(key) {
+export function keyToCommand(key, code) {
+  if (typeof code === 'string' && code.startsWith('Key')) return CODE_COMMANDS[code] ?? null;
   if (typeof key !== 'string') return null;
   return KEY_COMMANDS[key.toLowerCase()] ?? null;
 }
@@ -151,17 +170,24 @@ export function sceneLabel(levels, index) {
   return '';
 }
 
-/**
- * The hint line for a scene: optional `hint` (a string, or one string per role), falling
- * back to the stage direction.
- */
-export function hintFor(def, liveRole = 0) {
-  const { hint } = def;
-  if (Array.isArray(hint)) {
-    const line = hint[Math.min(Math.max(liveRole, 0), hint.length - 1)];
-    if (typeof line === 'string' && line) return line;
-  } else if (typeof hint === 'string' && hint) return hint;
+/** The hint line for a scene: its optional `hint`, falling back to the stage direction. */
+export function hintFor(def) {
+  if (typeof def.hint === 'string' && def.hint) return def.hint;
   return typeof def.direction === 'string' ? def.direction : '';
+}
+
+/**
+ * The scene shown on the title screen: the last one with the most roles.
+ * @param {{roles: number, solution: string[]|null}[]} levels parsed levels
+ * @returns {number} index, or -1 when no scene has a stored solution
+ */
+export function pickAttractScene(levels) {
+  let best = -1;
+  levels.forEach((level, index) => {
+    if (!level.solution) return;
+    if (best < 0 || level.roles >= levels[best].roles) best = index;
+  });
+  return best;
 }
 
 /** One-line summary of a finished run for the result card. */

@@ -15,7 +15,7 @@ export function attachKeyboard({ onCommand, isBlocked }) {
   const handler = (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (isBlocked()) return;
-    const command = keyToCommand(event.key);
+    const command = keyToCommand(event.key, event.code);
     if (!command) return;
     const target = event.target instanceof Element ? event.target : null;
     const onControl = target?.closest(INTERACTIVE);
@@ -56,10 +56,10 @@ export function attachStagePointer(element, onCommand) {
     start = null;
     if (!gesture) return;
     event.preventDefault();
-    const mouse = event.pointerType === 'mouse';
-    // A mouse click never spends a beat: it only skips cards. Touch taps wait.
-    if (mouse && gesture === 'W') onCommand('continue', 'mouse');
-    else onCommand(gesture, mouse ? 'mouse' : 'touch');
+    // A tap is reported as 'tap': the flow decides what it means (a touch tap waits a
+    // beat during play; a mouse click never does; both only skip cards that play by
+    // themselves).
+    onCommand(gesture === 'W' ? 'tap' : gesture, event.pointerType === 'mouse' ? 'mouse' : 'touch');
   };
   const cancel = () => {
     start = null;

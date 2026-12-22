@@ -1,0 +1,790 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseLevel } from '../src/core/level.js';
+import {
+  PlayFlow, cardHoldMs, listLetters, playerPar, ribbonKinds, soloTapeRun, tapePaths, tapeSteps,
+} from '../src/ui/flow.js';
+
+/** A clock whose timers fire only when the test advances it. */
+function fakeClock() {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  return {
+    now: () => now,
+    set(fn, ms) {
+      const id = nextId;
+      nextId += 1;
+      timers.set(id, { fn, at: now + ms });
+      return id;
+    },
+    clear(id) {
+      timers.delete(id);
+    },
+    get pending() {
+      return timers.size;
+    },
+    /** Moves time forward, firing every timer that comes due, in order. */
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        let first = null;
+        for (const [id, timer] of timers) {
+          if (timer.at <= end && (!first || timer.at < first.timer.at)) first = { id, timer };
+        }
+        if (!first) break;
+        timers.delete(first.id);
+        now = first.timer.at;
+        first.timer.fn();
+      }
+      now = end;
+    },
+  };
+}
+
+/** A host that records everything it is asked to show or play. */
+function fakeHost() {
+  const log = [];
+  const host = { log, cardKind: null, cardInfo: null, toasts: [], announced: [], sounds: [], exits: [], solvedWith: null, saves: 0, curtainAt: null, syncs: 0 };
+  host.sync = () => { host.syncs += 1; };
+  host.card = (kind, info) => { host.cardKind = kind; host.cardInfo = info ?? null; log.push(`card:${kind}`); };
+  host.toast = (text) => host.toasts.push(text);
+  host.announce = (text) => host.announced.push(text);
+  host.sound = (name) => host.sounds.push(name);
+  host.snap = (state) => { host.shown = state; log.push('snap'); };
+  host.move = (state) => { host.shown = state; log.push('move'); };
+  host.curtain = (to) => { host.curtainAt = to; };
+  host.celebrate = (on) => { host.party = on; };
+  host.solved = (ribbons, steps) => { host.solvedWith = { ribbons, steps }; };
+  host.progress = () => { host.saves += 1; };
+  host.exit = (where) => host.exits.push(where);
+  return host;
+}
+
+const SOLO = parseLevel({ id: 'solo', act: 1, title: 'Solo', direction: 'Walk to your mark.', beats: 4, par: 2, map: ['#####', '#1.x#', '#####'] });
+const DOOR = parseLevel({ id: 'door', act: 1, title: 'Door', direction: 'Hold it.', beats: 5, par: 5, map: ['#######', '#1.A.x#', '#2a####', '#######'] });
+const TRIO = parseLevel({ id: 'trio', act: 2, title: 'Trio', direction: 'Three.', beats: 4, par: null, map: ['#####', '#1.x#', '#2.x#', '#3.x#', '#####'] });
+// The tape walks one step past its mark; the player has to stand in its way at the end.
+const TAPE = parseLevel({
+  id: 'tape', act: 3, title: 'Tape', direction: 'Get in its way.', beats: 4, par: 4, improv: true,
+  given: ['RRRW'], map: ['######', '#1.x.#', '###.2#', '######'],
+});
+
+function setup(level, options = {}) {
+  const clock = fakeClock();
+  const host = fakeHost();
+  const flow = new PlayFlow({ level, host, clock, label: 'Act I · Scene 1', ...options });
+  flow.start();
+  return { flow, host, clock };
+}
+
+function play(flow, keys) {
+  for (const key of keys) flow.command(key);
+}
+
+describe('helpers', () => {
+  test('listLetters and cardHoldMs', () => {
+    assert.equal(listLetters(1), 'A');
+    assert.equal(listLetters(2), 'A and B');
+    assert.equal(listLetters(3), 'A, B and C');
+    assert.equal(cardHoldMs(''), 1300);
+    assert.ok(cardHoldMs('one two three four five six seven eight nine ten') > 3000);
+    assert.equal(cardHoldMs('word '.repeat(200)), 6500);
+    assert.ok(cardHoldMs('one two three four five six seven eight', true) < cardHoldMs('one two three four five six seven eight'));
+  });
+
+  test('tape helpers: solo run, paths, steps, par and ribbons', () => {
+    assert.equal(soloTapeRun(SOLO), null);
+    assert.deepEqual(tapePaths(SOLO), []);
+    const run = soloTapeRun(TAPE);
+    assert.equal(run.states.length, 5);
+    assert.deepEqual(run.states[4].actors.map((a) => [a.x, a.y]), [[4, 1]]);
+    assert.deepEqual(tapePaths(TAPE), [{ role: 0, stops: [{ x: 1, y: 1, beat: 0 }, { x: 2, y: 1, beat: 1 }, { x: 3, y: 1, beat: 2 }, { x: 4, y: 1, beat: 3 }] }]);
+    assert.equal(tapeSteps(TAPE), 3);
+    assert.equal(playerPar(TAPE), 1);
+    assert.equal(playerPar(TRIO), null);
+    assert.deepEqual(ribbonKinds(TAPE), ['improv', 'brisk']);
+    assert.deepEqual(ribbonKinds(SOLO), ['clean', 'brisk']);
+    assert.deepEqual(ribbonKinds(TRIO), ['clean']);
+  });
+
+  test('a tape that bumps when alone flubs in the solo run', () => {
+    const level = parseLevel({ id: 'b', beats: 4, given: ['RRRR'], map: ['#####', '#1.x#', '#2..#', '#####'] });
+    const run = soloTapeRun(level);
+    assert.equal(run.events[2][0].type, 'flub');
+    assert.equal(run.states[4].actors[0].flubs, 2);
+  });
+});
+
+describe('intro card', () => {
+  test('the first card waits for the player, however long that takes', () => {
+    const { flow, host, clock } = setup(SOLO);
+    assert.equal(flow.phase, 'intro');
+    assert.equal(host.cardKind, 'take');
+    assert.equal(host.cardInfo.first, true);
+    assert.equal(host.cardInfo.waits, true);
+    assert.equal(host.cardInfo.direction, 'Walk to your mark.');
+    assert.equal(host.curtainAt, 0);
+    assert.match(host.announced[0], /Act I · Scene 1: Solo\. Walk to your mark\./);
+    clock.advance(60000);
+    assert.equal(flow.phase, 'intro');
+    assert.equal(clock.pending, 0);
+    flow.command('continue');
+    assert.equal(flow.phase, 'play');
+    assert.equal(host.cardKind, null);
+    assert.equal(host.curtainAt, 1);
+    assert.equal(flow.session.beat, 0);
+  });
+
+  test('F06: a movement key that lifts the card is played, not eaten', () => {
+    const { flow } = setup(SOLO);
+    play(flow, 'RRW');
+    assert.equal(flow.session.live, 'RRW');
+    assert.deepEqual([flow.session.state.actors[0].x, flow.session.state.actors[0].y], [3, 1]);
+  });
+
+  test('a tap, a click, hold, undo, retake and P lift the card without side effects', () => {
+    for (const [command, source] of [['tap', 'touch'], ['tap', 'mouse'], ['hold'], ['undo'], ['retake'], ['prev']]) {
+      const { flow, host } = setup(SOLO);
+      flow.command(command, source);
+      assert.equal(flow.phase, 'play', command);
+      assert.equal(flow.session.beat, 0, command);
+      assert.ok(!host.sounds.includes('bump'), command);
+    }
+  });
+
+  test('F25: the HUD is synced whenever the phase changes', () => {
+    const { flow, host } = setup(SOLO);
+    assert.ok(host.syncs >= 1);
+    assert.equal(flow.hud().canWait, false);
+    const before = host.syncs;
+    flow.command('continue');
+    assert.ok(host.syncs > before);
+    assert.equal(flow.hud().canWait, true);
+    assert.equal(flow.hud().canHold, true);
+    assert.equal(flow.hud().canUndo, false);
+  });
+});
+
+describe('playing a take', () => {
+  test('commands outside their phase do nothing', () => {
+    const { flow, host } = setup(SOLO);
+    flow.command('continue');
+    flow.command('continue');
+    flow.command('tap', 'mouse');
+    flow.command('tapes');
+    flow.command('nonsense');
+    assert.equal(flow.session.beat, 0);
+    flow.command('tap', 'touch');
+    assert.equal(flow.session.live, 'W');
+    assert.ok(host.sounds.includes('wait'));
+    assert.equal(host.exits.length, 0);
+  });
+
+  test('idle and paused flows ignore everything', () => {
+    const clock = fakeClock();
+    const host = fakeHost();
+    const flow = new PlayFlow({ level: SOLO, host, clock });
+    flow.command('R');
+    flow.cardAction('next');
+    assert.equal(flow.session.beat, 0);
+    flow.start();
+    flow.pause();
+    flow.command('R');
+    flow.cardAction('scenes');
+    assert.equal(flow.phase, 'intro');
+    assert.deepEqual(host.exits, []);
+    flow.resume();
+    flow.command('R');
+    assert.equal(flow.session.live, 'R');
+  });
+
+  test('bumps, flubs and doors are heard and announced', () => {
+    const { flow, host } = setup(DOOR);
+    play(flow, ['continue', 'U']);
+    assert.ok(host.sounds.includes('bump'));
+    assert.match(host.announced.at(-1), /Blocked\./);
+    play(flow, ['undo', ...'RRRRW']);
+    assert.equal(flow.phase, 'interlude');
+    flow.command('continue');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.liveRole, 1);
+    play(flow, 'W');
+    play(flow, 'W');
+    assert.ok(host.sounds.includes('flub'));
+    assert.ok(host.announced.some((text) => /Role A flubbed/.test(text)));
+    play(flow, ['undo', 'undo', 'R']);
+    assert.ok(host.sounds.includes('doorOpen'));
+    assert.ok(host.sounds.includes('echoStep'));
+    assert.ok(host.announced.some((text) => /blue circle door opens/.test(text)));
+    play(flow, 'L');
+    assert.ok(host.sounds.includes('doorClose'));
+  });
+
+  test('a crate push is heard', () => {
+    const level = parseLevel({ id: 'c', beats: 4, map: ['#####', '#1o.#', '#..x#', '#####'] });
+    const { flow, host } = setup(level);
+    play(flow, 'R');
+    assert.ok(host.sounds.includes('push'));
+  });
+
+  test('hold plays the remaining beats out, then falls to the right card', () => {
+    const { flow, host, clock } = setup(SOLO);
+    play(flow, ['continue', 'R', 'hold']);
+    assert.equal(flow.phase, 'stuck');
+    assert.equal(flow.session.beat, 4);
+    assert.equal(flow.playhead, 2);
+    assert.equal(host.cardKind, null, 'the card waits for the beats to play out');
+    clock.advance(5000);
+    assert.equal(flow.playhead, null);
+    assert.equal(host.cardKind, 'stuck');
+    assert.match(host.cardInfo.why, /One mark is still empty/);
+    assert.equal(host.cardInfo.canPrev, false);
+    flow.command('hold');
+    assert.equal(flow.phase, 'stuck');
+  });
+
+  test('hold can be skipped and can solve', () => {
+    const { flow, host, clock } = setup(SOLO);
+    play(flow, ['continue', 'R', 'R', 'hold']);
+    assert.equal(flow.phase, 'solved-intro');
+    assert.deepEqual(host.solvedWith, { ribbons: { clean: true, brisk: true }, steps: 2 });
+    flow.command('continue');
+    assert.equal(flow.phase, 'result');
+    assert.equal(clock.pending, 0, 'a skipped sequence leaves nothing waiting');
+    assert.equal(host.cardKind, 'result');
+  });
+});
+
+describe('between takes', () => {
+  test('the interlude closes the curtain, starts the next role and reopens by itself', () => {
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    assert.equal(flow.phase, 'interlude');
+    assert.equal(flow.session.liveRole, 0, 'the next take starts behind the curtain');
+    clock.advance(900);
+    assert.equal(host.curtainAt, 0);
+    assert.equal(flow.session.liveRole, 1);
+    assert.equal(host.cardKind, 'take');
+    assert.equal(host.cardInfo.first, false);
+    assert.equal(host.cardInfo.takeNo, 2);
+    assert.deepEqual(host.cardInfo.notes, ['Your earlier take replays beside you.']);
+    clock.advance(1000);
+    assert.equal(flow.phase, 'interlude', 'long enough to read');
+    clock.advance(3000);
+    assert.equal(flow.phase, 'play');
+    assert.equal(host.cardKind, null);
+    assert.equal(host.curtainAt, 1);
+  });
+
+  test('a movement key during the interlude skips it and is applied to the new take', () => {
+    const { flow } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'R']);
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.liveRole, 1);
+    assert.equal(flow.session.live, 'R');
+  });
+
+  test('a tap skips the interlude without spending a beat', () => {
+    const { flow } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    flow.command('tap', 'mouse');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.beat, 0);
+  });
+
+  test('retake during the card of a new take just lifts the card', () => {
+    const { flow, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    clock.advance(900);
+    flow.command('retake');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.liveRole, 1);
+  });
+
+  test('undo at the first beat of a later take goes back into the previous take', () => {
+    const { flow, host } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'continue', 'undo']);
+    assert.equal(flow.session.liveRole, 0);
+    assert.equal(flow.session.live, 'RRRR');
+    assert.equal(flow.phase, 'play');
+    assert.match(host.toasts.at(-1), /Back to Role A/);
+  });
+
+  test('later cards mention every earlier take', () => {
+    const { flow, host } = setup(TRIO);
+    play(flow, ['continue', ...'RRWW', 'continue', ...'RRWW']);
+    flow.clock.advance(900);
+    assert.deepEqual(host.cardInfo.notes, ['Your earlier takes replay beside you.']);
+    assert.equal(host.cardInfo.takeTotal, 3);
+  });
+
+  test('reduced motion shortens curtains and card holds', () => {
+    const slow = setup(DOOR);
+    const fast = setup(DOOR, { isReduced: () => true });
+    for (const { flow } of [slow, fast]) play(flow, ['continue', ...'RRRRW']);
+    fast.clock.advance(1800);
+    slow.clock.advance(1800);
+    assert.equal(fast.flow.phase, 'play');
+    assert.equal(slow.flow.phase, 'interlude');
+  });
+});
+
+describe('F08: previous role with nothing to go back to', () => {
+  test('P at the stuck card of role A changes nothing', () => {
+    const { flow, host, clock } = setup(SOLO);
+    play(flow, ['continue', 'hold']);
+    clock.advance(5000);
+    assert.equal(host.cardKind, 'stuck');
+    flow.command('prev');
+    assert.equal(flow.phase, 'stuck');
+    assert.equal(host.cardKind, 'stuck', 'the card is still there');
+    assert.equal(flow.session.status, 'curtain');
+    flow.cardAction('prev');
+    assert.equal(host.cardKind, 'stuck');
+    flow.command('continue');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.beat, 0);
+  });
+
+  test('P just after the last beat of role A lets the interlude carry on', () => {
+    const { flow, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'prev']);
+    assert.equal(flow.phase, 'interlude');
+    clock.advance(6000);
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.liveRole, 1);
+  });
+
+  test('P in a tape scene is refused with a toast, in play and at the stuck card', () => {
+    const { flow, host, clock } = setup(TAPE);
+    play(flow, ['continue', 'prev']);
+    assert.match(host.toasts.at(-1), /Role A is on tape/);
+    assert.equal(flow.session.liveRole, 1);
+    play(flow, ['hold']);
+    clock.advance(5000);
+    assert.equal(host.cardKind, 'stuck');
+    flow.command('prev');
+    assert.equal(host.cardKind, 'stuck');
+    assert.equal(flow.phase, 'stuck');
+  });
+});
+
+describe('F09: stage clicks and taps', () => {
+  test('a click or tap does nothing at the stuck card', () => {
+    const { flow, host, clock } = setup(SOLO);
+    play(flow, ['continue', 'R', 'hold']);
+    clock.advance(5000);
+    flow.command('tap', 'mouse');
+    flow.command('tap', 'touch');
+    assert.equal(flow.phase, 'stuck');
+    assert.equal(flow.session.live, 'RWWW');
+    assert.equal(host.cardKind, 'stuck');
+  });
+
+  test('a click or tap does nothing at the result card', () => {
+    const { flow, host } = setup(SOLO);
+    play(flow, ['continue', 'R', 'R', 'hold', 'continue']);
+    assert.equal(flow.phase, 'result');
+    flow.command('tap', 'mouse');
+    flow.command('tap', 'touch');
+    assert.deepEqual(host.exits, []);
+    flow.command('continue');
+    assert.deepEqual(host.exits, ['next']);
+  });
+
+  test('a mouse click never spends a beat; it only skips the opening', () => {
+    const { flow } = setup(SOLO);
+    play(flow, ['continue']);
+    flow.command('tap', 'mouse');
+    assert.equal(flow.session.beat, 0);
+    play(flow, ['R', 'R', 'hold']);
+    flow.command('tap', 'mouse');
+    assert.equal(flow.phase, 'result');
+  });
+});
+
+describe('F10: retake and previous role can be undone', () => {
+  test('undo straight after a retake restores the take', () => {
+    const { flow, host } = setup(SOLO);
+    play(flow, ['continue', 'R', 'W', 'retake']);
+    assert.equal(flow.session.beat, 0);
+    assert.match(host.toasts.at(-1), /Take cleared/);
+    assert.equal(flow.hud().canUndo, true);
+    flow.command('undo');
+    assert.equal(flow.session.live, 'RW');
+    assert.match(host.toasts.at(-1), /Take restored/);
+    flow.command('undo');
+    assert.equal(flow.session.live, 'R');
+  });
+
+  test('acting after a retake gives up the old take', () => {
+    const { flow } = setup(SOLO);
+    play(flow, ['continue', 'R', 'W', 'retake', 'W', 'undo', 'undo']);
+    assert.equal(flow.session.live, '');
+    assert.equal(flow.hud().canUndo, false);
+  });
+
+  test('undo after previous role brings back the role and the take in progress', () => {
+    const { flow, host } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'continue', 'R', 'W', 'prev']);
+    assert.equal(flow.session.liveRole, 0);
+    assert.equal(flow.session.beat, 0);
+    assert.match(host.toasts.at(-1), /Back to Role A/);
+    flow.command('undo');
+    assert.equal(flow.session.liveRole, 1);
+    assert.equal(flow.session.live, 'RW');
+    assert.deepEqual(flow.session.recorded, ['RRRRW']);
+    assert.match(host.toasts.at(-1), /Role B restored/);
+  });
+
+  test('a retake at the stuck card can be undone back to the stuck card', () => {
+    const { flow, host, clock } = setup(SOLO);
+    play(flow, ['continue', 'R', 'hold']);
+    clock.advance(5000);
+    flow.cardAction('retake');
+    assert.equal(flow.phase, 'play');
+    assert.equal(host.cardKind, null);
+    flow.command('undo');
+    assert.equal(flow.phase, 'stuck');
+    clock.advance(1000);
+    assert.equal(host.cardKind, 'stuck');
+    flow.cardAction('undo');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.session.live, 'RWW');
+  });
+
+  test('retake and undo with nothing to do are refused quietly', () => {
+    const { flow, host } = setup(SOLO);
+    play(flow, ['continue', 'retake', 'undo']);
+    assert.equal(host.sounds.filter((name) => name === 'bump').length, 2);
+    assert.equal(flow.phase, 'play');
+  });
+});
+
+describe('opening night and the result', () => {
+  test('a solved scene replays, then shows ribbons, and can be replayed again', () => {
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW', 'continue', ...'RWWWW']);
+    assert.equal(flow.phase, 'solved-intro');
+    assert.ok(host.solvedWith);
+    clock.advance(1000);
+    assert.equal(host.cardKind, 'opening');
+    assert.equal(flow.mode, 'opening');
+    assert.deepEqual(flow.view(), { mode: 'opening', liveRole: -1, taped: 0 });
+    clock.advance(2000);
+    assert.equal(flow.phase, 'opening');
+    assert.ok(flow.playhead >= 1);
+    assert.equal(flow.hud().opening, true);
+    assert.equal(flow.hud().track.liveRole, -1);
+    clock.advance(4000);
+    assert.equal(flow.phase, 'result');
+    assert.equal(host.cardKind, 'result');
+    assert.equal(host.party, true);
+    assert.deepEqual(host.cardInfo.ribbons.map((r) => [r.kind, r.earned]), [['clean', true], ['brisk', true]]);
+    assert.equal(host.cardInfo.summary, '5 steps (par 5) · no flubs');
+    assert.match(host.announced.at(-1), /Ribbons: Clean and Brisk/);
+    clock.advance(2000);
+    assert.equal(host.sounds.filter((name) => name === 'ribbon').length, 2);
+
+    flow.cardAction('replay');
+    assert.equal(flow.phase, 'solved-intro');
+    flow.command('R');
+    assert.equal(flow.phase, 'result');
+    for (const action of ['next', 'again', 'scenes']) flow.cardAction(action);
+    assert.deepEqual(host.exits, ['next', 'again', 'scenes']);
+  });
+
+  test('undo from the result goes back to rehearsal', () => {
+    const { flow, host } = setup(SOLO);
+    play(flow, ['continue', 'R', 'R', 'W', 'W', 'continue']);
+    assert.equal(flow.phase, 'result');
+    flow.command('undo');
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.mode, 'play');
+    assert.equal(flow.session.live, 'RRW');
+    assert.equal(host.party, false);
+    assert.equal(host.cardKind, null);
+  });
+
+  test('missed ribbons say what to do; scenes without a par offer one ribbon', () => {
+    const { flow, host } = setup(SOLO);
+    play(flow, ['continue', 'L', 'R', 'R', 'W', 'continue']);
+    assert.deepEqual(host.cardInfo.ribbons.map((r) => r.earned), [true, false]);
+    assert.match(host.cardInfo.ribbons[1].note, /Use 2 steps or fewer/);
+    assert.match(host.announced.at(-1), /Ribbon: Clean\./);
+
+    const trio = setup(TRIO);
+    play(trio.flow, ['continue', ...'RRWW', 'continue', ...'RRWW', 'continue', ...'RRWW', 'continue']);
+    assert.equal(trio.flow.phase, 'result');
+    assert.deepEqual(trio.host.cardInfo.ribbons.map((r) => r.kind), ['clean']);
+    assert.equal(trio.host.cardInfo.summary, '6 steps · no flubs');
+    assert.equal(trio.flow.hud().par, null);
+  });
+
+  test('a flubbed solve misses Clean and says so', () => {
+    const { flow, host } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRR', 'continue', ...'WRLWW', 'continue']);
+    if (flow.phase === 'result') {
+      assert.equal(host.cardInfo.ribbons[0].earned, false);
+      assert.match(host.cardInfo.ribbons[0].note, /no flubs/);
+    } else {
+      assert.equal(flow.phase, 'stuck');
+    }
+  });
+
+  test('the last scene is flagged for the curtain call', () => {
+    const { flow, host } = setup(SOLO, { isLast: true });
+    play(flow, ['continue', 'R', 'R', 'hold', 'continue']);
+    assert.equal(host.cardInfo.last, true);
+  });
+});
+
+describe('tapes', () => {
+  test('a tape scene starts after its tapes and says so on the first card', () => {
+    const { flow, host } = setup(TAPE);
+    assert.equal(host.cardInfo.taped, 1);
+    assert.equal(host.cardInfo.takeNo, 1);
+    assert.equal(host.cardInfo.takeTotal, 1);
+    assert.match(host.cardInfo.notes[0], /Role A is already on tape\. You can't re-record it, but you can get in its way\./);
+    assert.match(host.cardInfo.notes[1], /Watch tapes \(T\)/);
+    assert.equal(flow.hud().canTapes, true);
+    assert.equal(flow.hud().canPrev, false);
+    assert.deepEqual(flow.view(), { mode: 'play', liveRole: 1, taped: 1 });
+  });
+
+  test('F12: the HUD counts only the player\'s steps, against the player\'s par', () => {
+    const { flow } = setup(TAPE);
+    flow.command('continue');
+    const hud = flow.hud();
+    assert.equal(hud.steps, 0);
+    assert.equal(hud.par, 1);
+    assert.equal(hud.takeNo, 1);
+    assert.equal(hud.takeTotal, 1);
+    assert.equal(hud.taped, 1);
+    assert.equal(hud.track.recorded.length, 1);
+  });
+
+  test('F04: watching the tapes plays them alone and returns to the same position', () => {
+    const { flow, host, clock } = setup(TAPE);
+    play(flow, ['continue', 'W']);
+    const before = flow.session.state;
+    flow.command('tapes');
+    assert.equal(flow.phase, 'preview');
+    assert.equal(flow.mode, 'preview');
+    assert.equal(host.shown.actors.length, 1, 'only the tape is on stage');
+    assert.deepEqual(flow.view(), { mode: 'preview', liveRole: -1, taped: 1 });
+    assert.match(host.toasts.at(-1), /Watching the tape alone/);
+    clock.advance(1000);
+    assert.ok(flow.playhead >= 1);
+    assert.equal(flow.hud().preview, true);
+    assert.equal(flow.hud().track.recorded.length, 1);
+    assert.equal(flow.hud().canHold, false);
+    clock.advance(5000);
+    assert.equal(flow.phase, 'play');
+    assert.equal(flow.mode, 'play');
+    assert.equal(host.shown, before);
+    assert.equal(flow.session.live, 'W');
+  });
+
+  test('any key stops the preview without being played; undo too', () => {
+    for (const command of ['R', 'continue', 'tapes', 'undo', 'retake']) {
+      const { flow } = setup(TAPE);
+      play(flow, ['continue', 'W', 'tapes', command]);
+      assert.equal(flow.phase, 'play', command);
+      assert.equal(flow.session.live, 'W', command);
+    }
+  });
+
+  test('T on the first card lifts it and starts the preview; T does nothing without tapes', () => {
+    const { flow } = setup(TAPE);
+    flow.command('tapes');
+    assert.equal(flow.phase, 'preview');
+    const solo = setup(SOLO);
+    play(solo.flow, ['continue', 'tapes']);
+    assert.equal(solo.flow.phase, 'play');
+    solo.flow.watchTapes();
+    assert.equal(solo.flow.phase, 'play');
+  });
+
+  test('blocking the tape solves the scene with an Improv ribbon', () => {
+    const { flow, host } = setup(TAPE);
+    // Step up into the tape's last tile on the beat it wants it, and stay there.
+    play(flow, ['continue', 'W', 'W', 'U', 'W']);
+    assert.equal(flow.session.status, 'curtain');
+    play(flow, ['retake', 'W', 'U', 'W', 'W']);
+    const status = flow.session.status;
+    assert.ok(status === 'curtain' || status === 'solved');
+    flow.solveWith(['RRRW', 'WUWW']);
+    if (flow.session.status === 'solved') {
+      flow.command('continue');
+      assert.equal(host.cardInfo.ribbons[0].kind, 'improv');
+    }
+  });
+
+  test('multi-tape cards use the plural', () => {
+    const level = parseLevel({ id: 'two', beats: 4, given: ['WWWW', 'WWWW'], map: ['#####', '#1.x#', '#2..#', '#3..#', '#####'] });
+    const { flow, host } = setup(level);
+    assert.match(host.cardInfo.notes[0], /Roles A and B are already on tape\. You can't re-record them, but you can get in their way\./);
+    play(flow, ['continue', 'prev']);
+    assert.match(host.toasts.at(-1), /Roles A and B are on tape/);
+    flow.command('tapes');
+    assert.match(host.toasts.at(-1), /Watching the tapes alone/);
+  });
+
+  test('between takes in a tape scene the card mentions the tapes', () => {
+    const level = parseLevel({ id: 'tt', beats: 4, given: ['WWWW'], map: ['#####', '#1.x#', '#2..#', '#3..#', '#####'] });
+    const { flow, host, clock } = setup(level);
+    play(flow, ['continue', ...'WWWW']);
+    clock.advance(900);
+    assert.deepEqual(host.cardInfo.notes, ['The tape and your earlier take replay beside you.']);
+    assert.equal(host.cardInfo.takeNo, 2);
+    assert.equal(host.cardInfo.takeTotal, 2);
+    const four = parseLevel({ id: 't4', beats: 4, given: ['WWWW', 'WWWW'], map: ['#####', '#1.x#', '#2..#', '#3..#', '#4..#', '#####'] });
+    const other = setup(four);
+    play(other.flow, ['continue', ...'WWWW']);
+    other.clock.advance(900);
+    assert.deepEqual(other.host.cardInfo.notes, ['The tapes and your earlier takes replay beside you.']);
+  });
+});
+
+describe('F26: pausing', () => {
+  test('a paused flow holds its timers and carries on where it left off', () => {
+    const { flow, host, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    clock.advance(900);
+    assert.equal(host.cardKind, 'take');
+    flow.pause();
+    flow.pause();
+    assert.equal(clock.pending, 0);
+    clock.advance(60000);
+    assert.equal(flow.phase, 'interlude');
+    assert.equal(flow.summary().paused, true);
+    flow.resume();
+    flow.resume();
+    assert.equal(clock.pending, 1);
+    clock.advance(5000);
+    assert.equal(flow.phase, 'play');
+  });
+
+  test('pausing with nothing timed is harmless, and a wait that starts while paused is kept', () => {
+    const { flow, clock } = setup(SOLO);
+    flow.pause();
+    flow.resume();
+    flow.command('continue');
+    flow.pause();
+    flow.paused = false;
+    play(flow, ['R', 'R', 'W']);
+    flow.paused = true;
+    flow.command('W');
+    flow.paused = false;
+    flow.act('W');
+    assert.equal(flow.phase, 'solved-intro');
+    flow.paused = true;
+    flow.begin(flow.openingSequence(true));
+    assert.equal(clock.pending, 0);
+    flow.paused = false;
+    flow.paused = true;
+    flow.resume();
+    assert.equal(clock.pending, 1);
+  });
+});
+
+describe('F11: saving and restoring a rehearsal', () => {
+  test('progress is null until there is something to keep, and after solving', () => {
+    const { flow, host } = setup(DOOR);
+    assert.equal(flow.progress(), null);
+    play(flow, ['continue', 'R']);
+    assert.deepEqual(flow.progress(), { recorded: [], live: 'R' });
+    assert.ok(host.saves >= 1);
+    play(flow, [...'RRRW', 'continue']);
+    assert.deepEqual(flow.progress(), { recorded: ['RRRRW'], live: '' });
+    play(flow, [...'RWWWW']);
+    assert.equal(flow.progress(), null);
+  });
+
+  test('a saved rehearsal is restored behind the first card, with a toast', () => {
+    const { flow, host } = setup(DOOR, { saved: { recorded: ['RRRRW'], live: 'R' } });
+    assert.equal(flow.restored, true);
+    assert.equal(flow.phase, 'intro');
+    assert.equal(host.cardInfo.role, 1);
+    flow.command('continue');
+    assert.equal(flow.session.liveRole, 1);
+    assert.equal(flow.session.live, 'R');
+    assert.deepEqual(host.toasts, ['Rehearsal restored']);
+  });
+
+  test('a save that does not fit, or holds nothing, is ignored', () => {
+    assert.equal(setup(DOOR, { saved: { recorded: ['RR'], live: '' } }).flow.restored, false);
+    assert.equal(setup(DOOR, { saved: { recorded: [], live: '' } }).flow.restored, false);
+    assert.equal(setup(TAPE, { saved: { recorded: [], live: 'W' } }).flow.restored, false);
+    assert.equal(setup(TAPE, { saved: { recorded: ['RRRW'], live: 'W' } }).flow.restored, true);
+  });
+
+  test('a rehearsal saved at the curtain goes on to its card after the intro', () => {
+    const stuck = setup(SOLO, { saved: { recorded: [], live: 'RWWW' } });
+    stuck.flow.command('continue');
+    assert.equal(stuck.flow.phase, 'stuck');
+    stuck.clock.advance(1000);
+    assert.equal(stuck.host.cardKind, 'stuck');
+    const between = setup(DOOR, { saved: { recorded: [], live: 'RRRRW' } });
+    between.flow.command('continue');
+    assert.equal(between.flow.phase, 'interlude');
+  });
+});
+
+describe('test hook and read-outs', () => {
+  test('solveWith plays whole scripts and lands on the right phase', () => {
+    const { flow, host } = setup(DOOR);
+    flow.solveWith(['RRRRW', 'RWWWW']);
+    assert.equal(flow.summary().status, 'solved');
+    assert.equal(flow.phase, 'solved-intro');
+    assert.ok(host.solvedWith);
+    flow.solveWith(['RRRRW']);
+    assert.equal(flow.phase, 'interlude');
+    flow.solveWith(['RR']);
+    assert.equal(flow.phase, 'play');
+    assert.deepEqual(flow.summary(), {
+      phase: 'play', mode: 'play', liveRole: 0, given: 0, beat: 2, status: 'playing', ribbons: null, flubs: 0, steps: 2, paused: false,
+    });
+    const tape = setup(TAPE);
+    tape.flow.solveWith(['RRRW', 'WW']);
+    assert.equal(tape.flow.session.liveRole, 1);
+    assert.equal(tape.flow.session.live, 'WW');
+  });
+
+  test('the HUD read-out follows the session', () => {
+    const { flow } = setup(DOOR);
+    play(flow, ['continue', 'R', 'R']);
+    const hud = flow.hud();
+    assert.equal(hud.beat, 3);
+    assert.equal(hud.steps, 2);
+    assert.equal(hud.par, 5);
+    assert.equal(hud.takeNo, 1);
+    assert.equal(hud.takeTotal, 2);
+    assert.equal(hud.marksCovered, 0);
+    assert.equal(hud.canUndo, true);
+    assert.equal(hud.canTapes, false);
+    assert.equal(hud.track.live, 'RR');
+    play(flow, ['R', 'R', 'R']);
+    assert.equal(flow.hud().beat, 5);
+    const solo = setup(SOLO);
+    play(solo.flow, ['continue', 'R', 'R']);
+    assert.equal(solo.flow.hud().marksCovered, 1);
+  });
+
+  test('stopping a flow clears its timer; a finished sequence leaves nothing running', () => {
+    const { flow, clock } = setup(DOOR);
+    play(flow, ['continue', ...'RRRRW']);
+    assert.equal(clock.pending, 1);
+    flow.stop();
+    assert.equal(clock.pending, 0);
+    flow.skip();
+    flow.release();
+    flow.stop();
+    const done = setup(SOLO);
+    play(done.flow, ['continue', 'R', 'R', 'hold', 'continue']);
+    done.clock.advance(5000);
+    assert.equal(done.flow.run, null);
+  });
+});

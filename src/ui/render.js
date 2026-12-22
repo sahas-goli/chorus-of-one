@@ -11,6 +11,14 @@ const CURTAIN = { deep: '#4a0a13', dark: '#6e121c', mid: '#a81f2b', light: '#d24
 const GOLD = '#e3bd62';
 const GOLD_DARK = '#8f6b1f';
 
+/** Backing-store budget: beyond this the canvas costs more to fill than it gains in detail. */
+const MAX_PIXELS = 2.5e6;
+
+/** Device pixel ratio to draw at for a canvas of W x H CSS pixels, capped by pixel count. */
+export function backingScale(W, H, ratio = globalThis.devicePixelRatio || 1) {
+  return Math.max(1, Math.min(3, ratio, Math.sqrt(MAX_PIXELS / (W * H))));
+}
+
 /** Deterministic 0..1 noise for board joints and tints. */
 function hash(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -518,7 +526,7 @@ export class StageRenderer {
   resize() {
     const W = Math.max(50, Math.round(this.canvas.clientWidth));
     const H = Math.max(50, Math.round(this.canvas.clientHeight));
-    const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
+    const dpr = backingScale(W, H);
     if (W === this.W && H === this.H && dpr === this.dpr) return false;
     this.W = W;
     this.H = H;
@@ -674,74 +682,160 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /**
+   * A door is an upright set piece: a timber frame with a lintel that stands taller than
+   * the tile, and a painted leaf that slides aside into the frame when its plate is held.
+   */
   drawDoor(ctx, x, y, colour, openness) {
-    const { T, lift, level } = this;
+    const { T } = this;
     const { x: px, y: py } = this.tileRect(x, y);
     const style = DOOR_STYLES[colour];
-    if (openness >= 0.995) return;
-    const sideWalls = isWall(level, x - 1, y) || isWall(level, x + 1, y);
-    const endWalls = isWall(level, x, y - 1) || isWall(level, x, y + 1);
-    const horizontal = sideWalls || !endWalls;
-    const dir = horizontal ? (isWall(level, x + 1, y) ? 1 : -1) : isWall(level, x, y - 1) ? -1 : 1;
-    const topH = T - lift;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(px, py, T, T);
-    ctx.clip();
-    const slide = openness * (T + 1);
-    ctx.translate(horizontal ? dir * slide : 0, horizontal ? 0 : dir * slide);
-    ctx.fillStyle = style.dark;
-    ctx.fillRect(px, py + topH, T, lift);
-    const face = ctx.createLinearGradient(0, py, 0, py + topH);
-    face.addColorStop(0, style.light);
-    face.addColorStop(0.22, style.colour);
-    face.addColorStop(1, style.colour);
-    ctx.fillStyle = face;
-    ctx.fillRect(px, py, T, topH);
-    ctx.strokeStyle = style.dark;
-    ctx.lineWidth = Math.max(1.5, T * 0.05);
-    ctx.strokeRect(px + ctx.lineWidth / 2, py + ctx.lineWidth / 2, T - ctx.lineWidth, topH - ctx.lineWidth);
-    ctx.lineWidth = Math.max(1, T * 0.03);
-    ctx.strokeRect(px + T * 0.14, py + T * 0.12, T * 0.72, topH - T * 0.24);
-    ctx.fillStyle = '#fffaf0';
-    drawSymbol(ctx, style.symbol, px + T / 2, py + topH / 2, T * 0.19);
-    ctx.fillStyle = GOLD;
-    ctx.beginPath();
-    ctx.arc(px + T * 0.87, py + topH * 0.5, Math.max(1.5, T * 0.04), 0, TAU);
-    ctx.fill();
-    ctx.restore();
+    const rise = T * 0.3;
+    const post = Math.max(2.5, T * 0.1);
+    const lintel = Math.max(3, T * 0.12);
+    const top = py - rise;
+    const bottom = py + T - T * 0.03;
+    // Shadow the door throws on the boards in front of it.
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(px - 1, bottom, T + 2, Math.max(2, T * 0.07));
+    // The leaf, clipped to the opening so it disappears into the frame as it slides.
+    const lx = px + post;
+    const ly = top + lintel;
+    const lw = T - post * 2;
+    const lh = bottom - ly;
+    if (openness < 0.995) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(lx, ly, lw, lh);
+      ctx.clip();
+      ctx.translate(-openness * (lw + 1), 0);
+      const face = ctx.createLinearGradient(0, ly, 0, ly + lh);
+      face.addColorStop(0, style.light);
+      face.addColorStop(0.18, style.colour);
+      face.addColorStop(1, style.dark);
+      ctx.fillStyle = face;
+      ctx.fillRect(lx, ly, lw, lh);
+      ctx.strokeStyle = style.dark;
+      ctx.lineWidth = Math.max(1, T * 0.035);
+      ctx.strokeRect(lx + lw * 0.12, ly + lh * 0.07, lw * 0.76, lh * 0.5);
+      ctx.strokeRect(lx + lw * 0.12, ly + lh * 0.64, lw * 0.76, lh * 0.28);
+      ctx.fillStyle = '#fffaf0';
+      ctx.strokeStyle = style.dark;
+      const r = Math.min(lw * 0.3, lh * 0.2);
+      ctx.beginPath();
+      ctx.arc(lx + lw / 2, ly + lh * 0.32, r, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = style.dark;
+      drawSymbol(ctx, style.symbol, lx + lw / 2, ly + lh * 0.32, r * 0.58);
+      ctx.fillStyle = '#20140c';
+      ctx.fillRect(lx, ly + lh * 0.14, Math.max(1.5, T * 0.05), lh * 0.1);
+      ctx.fillRect(lx, ly + lh * 0.74, Math.max(1.5, T * 0.05), lh * 0.1);
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.arc(lx + lw * 0.88, ly + lh * 0.6, Math.max(1.5, T * 0.04), 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Frame: two posts and a lintel carrying the colour and symbol, also when open.
+    const timber = ctx.createLinearGradient(px, 0, px + T, 0);
+    timber.addColorStop(0, '#6b4726');
+    timber.addColorStop(0.5, '#8a6238');
+    timber.addColorStop(1, '#4d3119');
+    ctx.fillStyle = timber;
+    ctx.fillRect(px, top, post, bottom - top);
+    ctx.fillRect(px + T - post, top, post, bottom - top);
+    ctx.fillRect(px - T * 0.03, top, T * 1.06, lintel);
+    ctx.fillStyle = style.colour;
+    ctx.fillRect(px + post, top + lintel * 0.25, T - post * 2, lintel * 0.5);
+    ctx.strokeStyle = '#24160b';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px - T * 0.03 + 0.5, top + 0.5, T * 1.06 - 1, lintel - 1);
   }
 
+  /** A plate is flat: a round disc let into the boards, ringed in its door's colour. */
   drawPlate(ctx, x, y, colour, pressed) {
     const { T } = this;
     const { x: px, y: py } = this.tileRect(x, y);
     const style = DOOR_STYLES[colour];
-    const inset = T * 0.13;
-    roundRect(ctx, px + inset, py + inset, T - inset * 2, T - inset * 2, T * 0.1);
-    ctx.fillStyle = '#2a2022';
-    ctx.fill();
-    const drop = pressed ? T * 0.035 : 0;
-    const pi = inset + T * 0.055;
-    if (!pressed) {
-      roundRect(ctx, px + pi, py + pi + T * 0.045, T - pi * 2, T - pi * 2, T * 0.07);
-      ctx.fillStyle = style.dark;
-      ctx.fill();
-    }
-    roundRect(ctx, px + pi, py + pi + drop, T - pi * 2, T - pi * 2 - (pressed ? 0 : T * 0.02), T * 0.07);
-    ctx.fillStyle = pressed ? style.dark : style.colour;
+    const cx = px + T / 2;
+    const cy = py + T / 2;
+    ctx.fillStyle = '#231a1c';
+    ctx.beginPath();
+    ctx.arc(cx, cy, T * 0.4, 0, TAU);
     ctx.fill();
     if (pressed) {
       ctx.save();
       ctx.strokeStyle = style.light;
       ctx.lineWidth = Math.max(1.5, T * 0.05);
       ctx.shadowColor = style.light;
-      ctx.shadowBlur = T * 0.25;
-      roundRect(ctx, px + inset, py + inset, T - inset * 2, T - inset * 2, T * 0.1);
+      ctx.shadowBlur = T * 0.3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, T * 0.4, 0, TAU);
       ctx.stroke();
       ctx.restore();
     }
-    ctx.fillStyle = pressed ? style.light : '#fffaf0';
-    drawSymbol(ctx, style.symbol, px + T / 2, py + T / 2 + drop - (pressed ? 0 : T * 0.01), T * 0.15);
+    ctx.strokeStyle = pressed ? style.light : style.colour;
+    ctx.lineWidth = Math.max(2, T * 0.09);
+    ctx.beginPath();
+    ctx.arc(cx, cy, T * 0.3, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = pressed ? style.dark : '#3a2c2e';
+    ctx.beginPath();
+    ctx.arc(cx, cy, T * 0.235, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = pressed ? style.light : style.colour;
+    drawSymbol(ctx, style.symbol, cx, cy, T * 0.12);
+  }
+
+  /**
+   * Where each tape goes when nobody interferes: a line in the role's colour through the
+   * tiles it visits, with the beat it arrives on each.
+   */
+  drawPaths(ctx, paths) {
+    const { T } = this;
+    const count = paths.length;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (const { role, stops } of paths) {
+      const style = roleStyle(role);
+      const shift = (role - (count - 1) / 2) * T * 0.14;
+      const at = (stop) => [this.gx + (stop.x + 0.5) * T + shift, this.gy + (stop.y + 0.5) * T + shift];
+      if (stops.length > 1) {
+        ctx.strokeStyle = style.colour;
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = Math.max(1.5, T * 0.06);
+        ctx.setLineDash([T * 0.14, T * 0.1]);
+        ctx.beginPath();
+        stops.forEach((stop, i) => {
+          const [sx, sy] = at(stop);
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.globalAlpha = 0.92;
+      const r = Math.max(4.5, T * 0.13);
+      ctx.font = `800 ${Math.max(7, r * 1.35)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      stops.forEach((stop, i) => {
+        if (i === 0) return;
+        const [sx, sy] = at(stop);
+        ctx.fillStyle = '#1c1116';
+        ctx.strokeStyle = style.colour;
+        ctx.lineWidth = Math.max(1, T * 0.03);
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = style.light;
+        ctx.fillText(String(stop.beat), sx, sy + r * 0.08);
+      });
+    }
+    ctx.restore();
   }
 
   drawMark(ctx, x, y, lit, time, reduced) {
@@ -870,6 +964,7 @@ export class StageRenderer {
     for (const [x, y, colour] of level.doors) this.drawThreshold(ctx, x, y, colour);
     for (const [x, y, colour] of level.plates) this.drawPlate(ctx, x, y, colour, pressed.has(`${x},${y}`));
     for (const [x, y] of level.marks) this.drawMark(ctx, x, y, occupied.has(`${x},${y}`), time, reduced);
+    if (view.paths?.length) this.drawPaths(ctx, view.paths);
     if (mode === 'play') {
       for (let role = liveRole + 1; role < level.roles; role += 1) {
         const [x, y] = level.entrances[role];
@@ -904,7 +999,7 @@ export class StageRenderer {
         const foot = this.gy + (a.y + 0.9) * T;
         const A = T * 1.2;
         const live = role === liveRole;
-        const ghost = mode === 'play' && !live;
+        const ghost = mode !== 'opening' && !live;
         const stepT = a.moving >= 0 && !reduced ? a.moving : -1;
         const hop = stepT >= 0 ? Math.sin(stepT * Math.PI) * T * 0.1 : 0;
         const squash = stepT >= 0 ? Math.sin(stepT * Math.PI * 2) * 0.05 : 0;
@@ -935,14 +1030,14 @@ export class StageRenderer {
           liveSpot = { x: cx, y: foot - T * 0.35 };
         }
         drawActor(ctx, cx, foot, A, role, { ghost, facing: a.facing, time, wobble: reduced ? 0 : a.wobble, hop, squash, reduced });
-        if (mode === 'play' && role < (view.taped ?? 0)) drawTapeBadge(ctx, cx + T * 0.34, foot - T * 0.12 - hop, Math.max(5.5, T * 0.17), time, reduced);
+        if (mode !== 'opening' && role < (view.taped ?? 0)) drawTapeBadge(ctx, cx + T * 0.34, foot - T * 0.12 - hop, Math.max(5.5, T * 0.17), time, reduced);
       }
     }
 
     this.drawLights(ctx, view, liveSpot);
 
     // Flub pops sit above the lighting so they always read.
-    sample.actors.forEach((a, role) => {
+    sample.actors.forEach((a) => {
       if (a.bang < 0) return;
       const cx = this.gx + (a.x + 0.5) * T;
       const top = this.gy + (a.y + 0.9) * T - T * 1.12;
@@ -971,7 +1066,6 @@ export class StageRenderer {
       ctx.textBaseline = 'middle';
       ctx.fillText('!', 0, r * 0.08);
       ctx.restore();
-      void role;
     });
 
     drawCurtains(ctx, open, view.curtain, time, reduced);
@@ -1078,7 +1172,7 @@ export class StageRenderer {
 
 /* ------------------------------------------------------------ title scene */
 
-/** The title screen backdrop: closed curtains, sweeping lights and the cast taking a bow. */
+/** The title screen backdrop: closed house curtains under drifting follow spots. */
 export class TitleRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -1088,20 +1182,21 @@ export class TitleRenderer {
     this.dpr = 1;
   }
 
+  /** Re-reads the canvas box. Returns true when the size changed. */
   resize() {
     const W = Math.max(50, Math.round(this.canvas.clientWidth));
     const H = Math.max(50, Math.round(this.canvas.clientHeight));
-    const dpr = Math.min(2.5, globalThis.devicePixelRatio || 1);
-    if (W === this.W && H === this.H && dpr === this.dpr) return;
+    const dpr = backingScale(W, H);
+    if (W === this.W && H === this.H && dpr === this.dpr) return false;
     this.W = W;
     this.H = H;
     this.dpr = dpr;
     this.canvas.width = Math.round(W * dpr);
     this.canvas.height = Math.round(H * dpr);
+    return true;
   }
 
   draw(time, reduced) {
-    this.resize();
     const { ctx, W, H, dpr } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
@@ -1139,19 +1234,6 @@ export class TitleRenderer {
     ctx.fillStyle = dark;
     ctx.fillRect(open.x, open.y, open.w, open.h);
     drawValance(ctx, open, m.valance);
-    // The whole cast, which is to say: you.
-    const T = clamp(Math.min(W * 0.13, H * 0.13), 40, 92);
-    const gap = T * 1.05;
-    const foot = open.y + open.h - T * 0.1;
-    ROLE_STYLES.forEach((_, role) => {
-      const cx = W / 2 + (role - 1.5) * gap;
-      const hop = reduced ? 0 : Math.max(0, Math.sin(time / 420 - role * 0.9)) * T * 0.09;
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath();
-      ctx.ellipse(cx, foot + T * 0.02, T * 0.28, T * 0.07, 0, 0, TAU);
-      ctx.fill();
-      drawActor(ctx, cx, foot, T, role, { ghost: role > 0, time, hop, reduced, facing: 'D' });
-    });
     ctx.restore();
     drawFrame(ctx, W, H, m);
     drawFootlights(ctx, W, H, m, 0.9);
@@ -1196,13 +1278,17 @@ export function drawThumbnail(canvas, level, cssW = 88, cssH = 64) {
         ctx.lineTo(px + cell * 0.2, py + cell * 0.8);
         ctx.stroke();
       } else if (isPlate(tile)) {
-        ctx.fillStyle = DOOR_STYLES[tile].colour;
-        ctx.fillRect(px + cell * 0.2, py + cell * 0.2, cell * 0.6, cell * 0.6);
+        // Plates are rings on the floor; doors are solid framed blocks.
+        ctx.strokeStyle = DOOR_STYLES[tile].colour;
+        ctx.lineWidth = Math.max(1.5, cell * 0.22);
+        ctx.beginPath();
+        ctx.arc(px + cell / 2, py + cell / 2, cell * 0.28, 0, TAU);
+        ctx.stroke();
       } else if (isDoor(tile)) {
-        ctx.fillStyle = DOOR_STYLES[tile.toLowerCase()].colour;
+        ctx.fillStyle = '#4d3119';
         ctx.fillRect(px, py, cell, cell);
-        ctx.fillStyle = '#fffaf0';
-        drawSymbol(ctx, DOOR_STYLES[tile.toLowerCase()].symbol, px + cell / 2, py + cell / 2, cell * 0.22);
+        ctx.fillStyle = DOOR_STYLES[tile.toLowerCase()].colour;
+        ctx.fillRect(px + cell * 0.14, py + cell * 0.2, cell * 0.72, cell * 0.8);
       }
     }
   }

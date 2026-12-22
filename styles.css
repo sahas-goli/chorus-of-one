@@ -28,7 +28,7 @@ html, body {
 body {
   background: radial-gradient(120% 90% at 50% 0%, #1d1016 0%, var(--bg) 60%) fixed var(--bg);
   color: var(--cream);
-  font: 16px/1.45 var(--sans);
+  font: 1rem/1.45 var(--sans);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
@@ -159,6 +159,9 @@ body[data-screen="loading"] .mute-btn { display: none; }
 .screen-title {
   position: relative;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 .title-canvas {
@@ -173,9 +176,35 @@ body[data-screen="loading"] .mute-btn { display: none; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(10px, 2.2vh, 22px);
-  padding: clamp(64px, 11vh, 120px) 28px clamp(120px, 27vh, 260px);
+  gap: clamp(6px, 1.6vh, 18px);
+  padding: clamp(66px, 13.5vh, 130px) 24px clamp(8px, 2vh, 20px);
   text-align: center;
+}
+/* The attract replay: a toy theatre showing the finale, under the menu. */
+.attract {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 0;
+  padding: 0 20px clamp(58px, 13vh, 120px);
+}
+.attract-canvas {
+  flex: 1 1 0;
+  min-height: 0;
+  width: min(100%, 520px);
+  max-height: 320px;
+  border: 2px solid var(--gold);
+  border-radius: 8px;
+  background: #0a0508;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75), 0 0 0 5px rgba(20, 8, 12, 0.7);
+}
+.attract-caption {
+  color: var(--cream);
+  font: italic 0.86rem var(--serif);
+  text-shadow: 0 1px 6px #000;
 }
 .eyebrow {
   color: var(--gold);
@@ -184,7 +213,7 @@ body[data-screen="loading"] .mute-btn { display: none; }
   text-shadow: 0 2px 8px #000;
 }
 .game-title {
-  font: 700 clamp(3rem, 12.5vw, 7.2rem)/0.95 var(--serif);
+  font: 700 clamp(2.6rem, min(12vw, 12vh), 6.4rem)/0.95 var(--serif);
   letter-spacing: -0.01em;
   color: var(--gold-bright);
   text-shadow: 0 2px 0 #7a5212, 0 5px 0 #3d2506, 0 10px 30px rgba(0, 0, 0, 0.85);
@@ -382,8 +411,16 @@ canvas.thumb { width: 100%; height: 64px; }
   color: var(--cream);
 }
 .direction {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--muted);
   font: italic 0.92rem/1.3 var(--serif);
+  text-align: left;
+  cursor: default;
 }
 
 .stage-wrap {
@@ -416,6 +453,16 @@ canvas.thumb { width: 100%; height: 64px; }
 }
 .stage-overlay > * { pointer-events: auto; }
 .stage-overlay > [aria-hidden="true"] { pointer-events: none; }
+.card-take { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); transform-origin: center; max-height: none; }
+/* The first card of a scene waits for a key or a tap, so it takes the whole screen. */
+.stage-overlay.wide {
+  position: fixed;
+  z-index: 15;
+  background: rgba(6, 2, 5, 0.6);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.stage-overlay.wide .card-take { width: min(92vw, 400px); }
 
 .toast {
   position: absolute;
@@ -438,6 +485,27 @@ canvas.thumb { width: 100%; height: 64px; }
 .control-hint { color: var(--muted); font-size: 0.82rem; }
 .control-hint b { color: var(--cream); }
 .control-hint kbd { margin-inline: 1px; }
+.tape-tools { display: flex; flex: none; gap: 6px; }
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 12px;
+  border: 1.5px solid #6d5a44;
+  border-radius: 999px;
+  background: #f4ecd8;
+  color: #23131a;
+  font-size: 0.84rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.chip-btn .icon { width: 16px; height: 16px; }
+.chip-btn kbd { display: none; background: #23131a; border-color: #23131a; }
+.chip-btn[aria-pressed="false"]#btn-paths { background: #2b1a20; color: var(--muted); }
+.chip-btn[aria-pressed="true"]#btn-tapes { background: var(--gold); }
+.chip-btn:disabled { background: #2b1a20; color: #7d6a62; border-color: #33222a; }
+.chip-btn:hover:not(:disabled) { border-color: var(--gold-bright); }
 
 /* ------------------------------------------------------------ beat track */
 
@@ -450,13 +518,14 @@ canvas.thumb { width: 100%; height: 64px; }
 }
 .track-head {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 2px 14px;
+  gap: 4px 12px;
   margin-bottom: 6px;
   color: var(--muted);
   font-size: 0.8rem;
 }
+.track-status { display: flex; flex: 1; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; min-width: 0; }
 .track-head b { color: var(--cream); }
 .flub-count { color: #ff9aa5; font-weight: 700; }
 .beat-track { display: grid; gap: 4px; }
@@ -557,7 +626,15 @@ canvas.thumb { width: 100%; height: 64px; }
   .tape-badge { position: absolute; left: 15px; top: 13px; width: 15px; height: 15px; box-shadow: 0 0 0 1.5px #1c1116; }
   .tape-badge .icon { width: 11px; height: 11px; }
   .track-row[data-taped] .cell { border-width: 1.5px; border-style: solid; box-shadow: inset 0 0 0 1px #1c1116, inset 0 0 0 2px var(--role-dark); }
-  .direction { font-size: 0.84rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .chip-btn { width: 46px; padding: 0; justify-content: center; }
+  .chip-btn .icon { width: 20px; height: 20px; }
+  .chip-label, .role-long { display: none; }
+  .track-status { flex-direction: column; gap: 0; }
+  /* The direction is never cut for good: two lines, and a tap shows the rest. */
+  .direction { font-size: 0.84rem; cursor: pointer; }
+  .direction[aria-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .direction[aria-expanded="false"]::after { content: ""; }
+  .chip-btn { min-height: 44px; }
 }
 .track-row[data-taped] .role-state { color: var(--cream); font-style: normal; font-family: var(--sans); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .tape-chip {
@@ -668,6 +745,19 @@ canvas.thumb { width: 100%; height: 64px; }
 .slate-role { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .slate-role p span { display: block; color: var(--role); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
 .slate-avatar { width: 44px; height: 44px; flex: none; }
+.slate-prompt {
+  margin-top: 10px;
+  color: var(--gold-bright);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-transform: uppercase;
+  animation: prompt-pulse 1.4s ease-in-out infinite;
+}
+@keyframes prompt-pulse {
+  50% { opacity: 0.45; }
+}
 .slate-note { margin-top: 8px; color: #d9d3c4; font: italic 0.95rem/1.3 var(--serif); }
 
 /* Opening-night marquee. */
@@ -719,6 +809,7 @@ canvas.thumb { width: 100%; height: 64px; }
 .result-summary { color: var(--cream); font-size: 0.95rem; }
 .awards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 10px; }
 .card-result { padding: 12px 12px 6px; }
+.awards.single { grid-template-columns: minmax(0, 220px); justify-content: center; }
 .card-result .card-buttons { flex-wrap: nowrap; gap: 6px; }
 .card-result .btn { min-height: 44px; padding-inline: 0.85em; white-space: nowrap; }
 .card-result .link-btn { font-size: 0.86rem; }
@@ -823,10 +914,26 @@ canvas.thumb { width: 100%; height: 64px; }
 
 @media (hover: hover) and (pointer: fine) and (min-width: 640px) {
   .ctl kbd { display: inline-block; opacity: 0.8; font-size: 0.68rem; }
+  .chip-btn { min-height: 34px; }
+  .chip-btn kbd { display: inline-block; font-size: 0.68rem; }
+}
+
+/* Very large screens: scale the type and let the stage grow. */
+@media (min-width: 1800px) and (min-height: 1000px) {
+  html { font-size: 20px; }
+  .screen-play { max-width: 1560px; }
+  .screen-select, .screen-credits { max-width: 1320px; }
+}
+@media (min-width: 2400px) and (min-height: 1300px) {
+  html { font-size: 24px; }
+  .screen-play { max-width: 1900px; }
 }
 
 @media (max-width: 380px) {
-  .title-menu .btn:not(.btn-big) { padding-inline: 0.9em; }
+  .title-menu { gap: 6px; }
+  .title-menu .btn:not(.btn-big) { padding-inline: 0.7em; }
+  .title-content { padding-inline: 14px; }
+  .premise { font-size: 0.92rem; }
   .track-row { grid-template-columns: 52px repeat(var(--beats, 8), minmax(0, 1fr)); gap: 2px; }
   .cell { border-width: 1px; }
 }
@@ -834,32 +941,64 @@ canvas.thumb { width: 100%; height: 64px; }
 /* Short landscape phones: stage on the left, everything else in a side column. */
 @media (orientation: landscape) and (max-height: 540px) {
   .screen-play {
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 40%);
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 44%);
     grid-template-rows: auto auto minmax(0, 1fr) auto;
     grid-template-areas: "stage top" "stage hints" "stage track" "stage controls";
-    gap: 5px 10px;
+    gap: 4px 10px;
     padding: 6px 8px;
     max-width: none;
   }
-  .scene-title { font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .direction { display: none; }
+  .play-top { min-height: 46px; }
+  .scene-no { font-size: 0.62rem; }
+  .scene-title { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .direction { font-size: 0.78rem; cursor: pointer; }
+  .direction[aria-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .hints { text-align: left; padding: 0; }
-  .hint-line { font-size: 0.86rem; }
-  .control-hint { font-size: 0.72rem; }
-  .track-panel { align-self: start; overflow: auto; max-height: 100%; padding: 5px 7px 6px; }
-  .track-head { font-size: 0.74rem; margin-bottom: 4px; }
+  .hint-line { font-size: 0.8rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .control-hint { display: none; }
+  .tape-tools { gap: 4px; }
+  .chip-btn { min-height: 44px; width: 46px; padding: 0; justify-content: center; }
+  .chip-btn .icon { width: 20px; height: 20px; }
+  .chip-label, .role-long { display: none; }
+  .track-status { flex-direction: column; gap: 0; }
+  .track-panel { align-self: start; overflow: auto; max-height: 100%; padding: 4px 6px 5px; }
+  .track-head { font-size: 0.72rem; margin-bottom: 3px; }
   .beat-track { gap: 3px; }
-  .track-row { grid-template-columns: 46px repeat(var(--beats, 8), minmax(0, 1fr)); gap: 2px; max-width: none; }
+  .track-row { grid-template-columns: 48px repeat(var(--beats, 8), minmax(0, 1fr)); gap: 2px; max-width: none; }
+  .track-row[data-taped] { grid-template-columns: 48px repeat(var(--beats, 8), minmax(0, 1fr)); }
+  .track-role { position: relative; gap: 3px; }
   .track-avatar { width: 22px !important; height: 22px !important; }
   .role-letter { width: 18px; height: 18px; }
   .role-name, .role-state { display: none; }
-  .cell { height: 20px; border-width: 1px; }
+  .tape-badge { position: absolute; left: 11px; top: 10px; width: 13px; height: 13px; box-shadow: 0 0 0 1.5px #1c1116; }
+  .tape-badge .icon { width: 10px; height: 10px; }
+  .track-row[data-taped] .cell { border-width: 1px; border-style: solid; box-shadow: inset 0 0 0 1px #1c1116, inset 0 0 0 2px var(--role-dark); }
+  .cell { height: 19px; border-width: 1px; }
+  .cell .icon { width: min(86%, 14px); height: min(86%, 14px); }
   .controls { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .ctl { flex-direction: column; min-height: 46px; gap: 0; }
-  .ctl-label { font-size: 0.66rem; }
-  .ctl kbd { display: none; }
-  .title-content { padding-block: 40px 90px; gap: 6px; }
-  .game-title { font-size: clamp(2.2rem, 13vh, 4rem); }
+  .ctl-label { font-size: 0.72rem; }
+  .ctl kbd, .chip-btn kbd { display: none; }
+
+  .screen-title { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .title-content { padding: 34px 8px 46px 30px; gap: 4px; }
+  .eyebrow { font-size: 0.82rem; }
+  .game-title { font-size: clamp(2rem, 12vh, 3.4rem); }
+  .premise { font-size: 0.82rem; line-height: 1.3; }
+  .title-menu { gap: 6px; margin-top: 2px; }
+  .title-menu .btn { min-height: 44px; padding-block: 0.3em; }
+  .title-menu .btn-big { min-height: 46px; font-size: 1.05rem; }
+  .attract { justify-content: center; padding: 34px 30px 50px 8px; }
+  .attract-caption { font-size: 0.76rem; }
+
+  .dialog { width: min(94vw, 560px); max-height: 96vh; }
+  .dialog form { grid-template-columns: 1fr 1fr; gap: 4px 14px; padding: 10px 16px 12px; }
+  .dialog h2 { grid-column: 1 / -1; font-size: 1.15rem; margin: 0; }
+  .dialog .btn { min-height: 44px; }
+  .switch-row { min-height: 44px; padding-block: 2px; }
+  .switch-row small { font-size: 0.72rem; line-height: 1.2; }
+  .dialog-row { align-content: start; }
+  .reset-note { font-size: 0.74rem; min-height: 0; }
 }
 
 html[data-motion="reduced"] *,

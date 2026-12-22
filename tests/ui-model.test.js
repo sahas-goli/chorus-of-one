@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { parseLevel } from '../src/core/level.js';
 import { createSession, replayFrames } from '../src/core/session.js';
 import {
-  beatTrackModel, groupByAct, hintFor, keyToCommand, nextSceneIndex, roman, runSummary,
-  sceneLabel, swipeDirection, unlockedFlags,
+  beatTrackModel, escapeHtml, groupByAct, hintFor, keyToCommand, nextSceneIndex, pickAttractScene,
+  roman, runSummary, sceneLabel, swipeDirection, unlockedFlags,
 } from '../src/ui/model.js';
 
 test('keyToCommand maps the keys of PRD section 6', () => {
@@ -22,8 +22,31 @@ test('keyToCommand maps the keys of PRD section 6', () => {
   assert.equal(keyToCommand('Enter'), 'continue');
   assert.equal(keyToCommand('Escape'), 'menu');
   assert.equal(keyToCommand('m'), 'mute');
+  assert.equal(keyToCommand('t'), 'tapes');
+  assert.equal(keyToCommand('g'), 'paths');
   assert.equal(keyToCommand('q'), null);
   assert.equal(keyToCommand(undefined), null);
+});
+
+test('F31: letter keys follow the physical key, whatever the layout prints on it', () => {
+  // AZERTY: the key in the W position types "z", the key in the A position types "q".
+  assert.equal(keyToCommand('z', 'KeyW'), 'U');
+  assert.equal(keyToCommand('q', 'KeyA'), 'L');
+  assert.equal(keyToCommand('w', 'KeyZ'), 'undo');
+  assert.equal(keyToCommand('a', 'KeyQ'), null);
+  assert.equal(keyToCommand('t', 'KeyT'), 'tapes');
+  assert.equal(keyToCommand('ArrowUp', 'ArrowUp'), 'U');
+  assert.equal(keyToCommand(' ', 'Space'), 'W');
+  assert.equal(keyToCommand('Enter', 'Enter'), 'continue');
+  assert.equal(keyToCommand(undefined, 'Digit1'), null);
+});
+
+test('escapeHtml and pickAttractScene', () => {
+  assert.equal(escapeHtml(`<b a="1">Tom & 'Jerry'</b>`), '&lt;b a=&quot;1&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/b&gt;');
+  assert.equal(pickAttractScene([]), -1);
+  assert.equal(pickAttractScene([{ roles: 4, solution: null }]), -1);
+  const levels = [{ roles: 1, solution: ['W'] }, { roles: 3, solution: ['W'] }, { roles: 2, solution: ['W'] }, { roles: 3, solution: ['W'] }, { roles: 4, solution: null }];
+  assert.equal(pickAttractScene(levels), 3, 'the last scene with the most roles');
 });
 
 test('swipeDirection tells swipes, taps and ambiguous drags apart', () => {
@@ -97,14 +120,11 @@ test('acts, labels and numerals', () => {
   assert.equal(roman(42), '42');
 });
 
-test('hintFor prefers the hint, per role when given a list', () => {
+test('hintFor prefers the hint and falls back to the direction', () => {
   assert.equal(hintFor({ direction: 'Walk.' }), 'Walk.');
-  assert.equal(hintFor({ direction: 'Walk.', hint: 'Use the arrows.' }, 2), 'Use the arrows.');
-  const def = { direction: 'Walk.', hint: ['First.', 'Second.'] };
-  assert.equal(hintFor(def, 0), 'First.');
-  assert.equal(hintFor(def, 1), 'Second.');
-  assert.equal(hintFor(def, 3), 'Second.');
-  assert.equal(hintFor({ hint: [] }), '');
+  assert.equal(hintFor({ direction: 'Walk.', hint: 'Use the arrows.' }), 'Use the arrows.');
+  assert.equal(hintFor({ direction: 'Walk.', hint: '' }), 'Walk.');
+  assert.equal(hintFor({ hint: 7 }), '');
 });
 
 test('runSummary reads naturally', () => {

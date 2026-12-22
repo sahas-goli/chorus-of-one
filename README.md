@@ -25,12 +25,13 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 | Retake this role | R | Retake button |
 | Go back a role | P | Prev role button |
 | Continue | Enter | Tap |
+| Watch the tapes / show their paths | T / G | Buttons |
 | Menu / mute | Esc / M | Buttons |
 
 Settings include sound, reduced motion, reset progress and "unlock all scenes" (for judges short of time).
 
 ## What is in the game
-- 18 scenes in three acts: Rehearsal (takes, marks, plates and doors), Props (crates, two door colours, slipping through a door behind yourself) and Improv (tapes you can't re-record).
+- 20 scenes in three acts: Rehearsal (takes, marks, plates and doors), Props (crates, two door colours, slipping through a door behind yourself) and Improv (tapes you can't re-record).
 - Every scene ships with a solution that the test suite replays, and a par found by exhaustive search. See `docs/SCENES.md`.
 - Two ribbons per scene: Clean (nobody stumbled) or Improv, and Brisk (at or under par).
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.
@@ -62,16 +63,16 @@ All production code in this repository was written by AI coding agents. The conc
 ```
 npm test          # unit tests, scene solutions, solver
 npm run coverage  # the same with Node's built-in coverage
-npm run e2e       # Playwright: plays scenes in Chromium and solves all 18
+npm run e2e       # Playwright: plays scenes in Chromium and solves all 20
 ```
-`npm run e2e` needs Playwright and a Chromium it can launch; the other commands need only Node.
+`npm run e2e` needs Playwright and a Chromium it can launch; the other commands need only Node. The game has been tested in Chromium only.
 
 ## Layout
 ```
 index.html, styles.css   page shell and styles
 src/core/                rules of play: pure logic, no browser APIs
 src/ui/                  canvas stage, screens, input, sound, saving
-src/levels.js            the 18 scenes
+src/levels.js            the 20 scenes
 tools/                   static server, solver and scene search
 tests/                   unit, scene and browser tests
 docs/                    requirements, plan, scenes, QA report, coverage, screenshots
