@@ -324,14 +324,50 @@ export function placeClear({ w, h, vw, vh, stage, avoid, margin = 6 }) {
 }
 
 /**
+ * The rule behind the "N blocked so far" count, as its tooltip and as the line a tap on the
+ * count shows (Z01). It holds for a role that a later role will free and for a tape the
+ * live role itself stands in front of (Z03).
+ */
+export const BLOCKED_RULE = 'Not flubs yet: a blocked move counts only if it is still blocked on opening night';
+
+/**
  * Joins the parts of a status line with " · " so that the line can only wrap between
  * parts: each part is a span that does not wrap, and the dot stays at the end of the part
  * before the break. Empty parts are left out. The parts are HTML.
- * @param {string[]} parts
+ *
+ * A part given as `{ html, ghost: true }` keeps its place and is not seen (nor read out),
+ * and neither is the dot before it: the line is then laid out as it will be once the part
+ * has something to show, so that it does not wrap, and move what is under it, in the
+ * middle of a take (Z02).
+ * @param {(string|{html: string, ghost?: boolean})[]} parts
  */
 export function statusLine(parts) {
-  const shown = parts.filter(Boolean);
-  return shown.map((part, i) => `<span class="seg">${part}${i < shown.length - 1 ? ' ·' : ''}</span>`).join(' ');
+  const shown = parts.filter(Boolean).map((part) => (typeof part === 'string' ? { html: part, ghost: false } : part)).filter((part) => part.html);
+  return shown
+    .map((part, i) => {
+      const next = shown[i + 1];
+      const dot = !next ? '' : next.ghost && !part.ghost ? '<span class="ghost" aria-hidden="true"> ·</span>' : ' ·';
+      return part.ghost ? `<span class="seg ghost" aria-hidden="true">${part.html}${dot}</span>` : `<span class="seg">${part.html}${dot}</span>`;
+    })
+    .join(' ');
+}
+
+/**
+ * The count at the end of the beat line: "N blocked so far" while part of the cast is
+ * still to come, "N flubs" once it is complete, nothing while there is nothing to count.
+ * In a scene with tapes the line shares its row with two buttons and is narrow, so there
+ * the count is the shorter "N blocked" and it holds its place from the first beat on, as
+ * a ghost part (see statusLine) at 0 and with an unseen "s" behind "1 flub" (Z02).
+ * @param {{flubs: number, soFar: boolean, taped: number}} hud
+ * @returns {string|{html: string, ghost: boolean}}
+ */
+export function countPart(hud) {
+  const narrow = hud.taped > 0;
+  if (!hud.flubs && !narrow) return '';
+  const html = hud.soFar
+    ? `<span class="blocked-count" title="${BLOCKED_RULE}">${hud.flubs} blocked${narrow ? '' : ' so far'}</span>`
+    : `<span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? (narrow ? '<span class="ghost" aria-hidden="true">s</span>' : '') : 's'}</span>`;
+  return { html, ghost: !hud.flubs };
 }
 
 /**

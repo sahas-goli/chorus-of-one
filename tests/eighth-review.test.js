@@ -130,7 +130,7 @@ describe('Y02: a replaying role that is blocked before the cast is complete', ()
     assert.equal(hud.soFar, true, 'the status line shows them as blocked so far');
     const lines = host.toasts.slice(before);
     assert.equal(lines.filter((text) => /blocked so far/.test(text)).length, 1, 'one line for the take');
-    assert.match(lines.find((text) => /blocked so far/.test(text)), /^Role A is blocked so far: the .* door was shut\. A role still to come may clear the way$/);
+    assert.match(lines.find((text) => /blocked so far/.test(text)), /^Role A blocked so far: .* door shut\. A later role may clear the way$/);
     assert.deepEqual(lines.filter((text) => /flub/i.test(text)), []);
     assert.equal(host.announced.some((text) => /flubbed/.test(text)), false, 'nor is it announced as a flub');
     assert.equal(host.sounds.includes('flub'), false);

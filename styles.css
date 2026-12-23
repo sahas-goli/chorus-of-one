@@ -722,11 +722,15 @@ canvas.thumb { width: 100%; height: 64px; }
   font-size: 0.8rem;
 }
 .track-status { display: flex; flex: 1; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; min-width: 0; }
+/* Digits of one width: a count that goes from 0 to 1 must not change where the line breaks (Z02). */
+.beat-status { font-variant-numeric: tabular-nums; }
 .track-head b { color: var(--cream); }
 /* A status line wraps only between its parts, never inside one. */
 .seg { display: inline-block; white-space: nowrap; }
 .flub-count { color: #ff9aa5; font-weight: 700; }
-.blocked-count { color: var(--muted); }
+.blocked-count { color: var(--muted); cursor: help; }
+/* A part of a status line that keeps its place before it has anything to show (Z02). */
+.ghost { visibility: hidden; }
 .beat-track { display: grid; gap: 4px; }
 .track-row {
   display: grid;

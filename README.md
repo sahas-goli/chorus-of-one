@@ -60,7 +60,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Development: core | Claude Code subagent | `src/core/`, `tools/solver.mjs`, `tools/search.mjs`, unit tests |
 | Development: interface | Claude Code subagent | `index.html`, `styles.css`, `src/ui/`, browser smoke test |
 | Development: scenes | Claude Code subagent | `src/levels.js`, `docs/SCENES.md`, scene tests |
-| Independent review and QA | Eight reviews, each by a fresh Claude Code agent that wrote none of the code and was given only the finished repository | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` to `docs/QA_RETEST_8.md` |
+| Independent review and QA | Nine reviews, each by a fresh Claude Code agent that wrote none of the code and was given only the finished repository | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` to `docs/QA_RETEST_9.md` |
 | Outside code review | Gemini (Google) read the code and the texts without running the game; a second agent checked each finding against the code | Answered in section 12 of `docs/QA_REPORT.md` |
 
 ## Required documents
@@ -70,7 +70,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Development plan | `docs/PLAN.md` |
 | Automated tests | `tests/` (unit and scene tests), `tests/e2e/smoke.mjs` (browser) |
 | Coverage report | `docs/coverage/` |
-| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md` (fourth and fifth reviews, each with the developer response), `docs/QA_RETEST_6.md` (sixth review: blind play of the four newest scenes; the developer response to its findings W01 to W12 is section 10 of `docs/QA_REPORT.md`), `docs/QA_RETEST_7.md` (seventh review: blind play with the re-record feature; the developer response to its findings X01 to X10 is section 11 of `docs/QA_REPORT.md`), `docs/QA_RETEST_8.md` (eighth review: blind play from the title's jump to Act III; the developer response to its findings Y01 to Y08 is section 13 of `docs/QA_REPORT.md`). Section 12 of `docs/QA_REPORT.md` answers an outside code review. All eight reviews were made by AI agents; the reviewers' estimates of the entry's chance of winning have been taken out of these files, and nothing else in them was changed |
+| Independent AI QA findings | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` and `docs/QA_RETEST_5.md` (fourth and fifth reviews, each with the developer response), `docs/QA_RETEST_6.md` (sixth review: blind play of the four newest scenes; the developer response to its findings W01 to W12 is section 10 of `docs/QA_REPORT.md`), `docs/QA_RETEST_7.md` (seventh review: blind play with the re-record feature; the developer response to its findings X01 to X10 is section 11 of `docs/QA_REPORT.md`), `docs/QA_RETEST_8.md` (eighth review: blind play from the title's jump to Act III; the developer response to its findings Y01 to Y08 is section 13 of `docs/QA_REPORT.md`), `docs/QA_RETEST_9.md` (ninth review: a re-test of those fixes; the developer response to its findings Z01 to Z05 is section 14 of `docs/QA_REPORT.md`). Section 12 of `docs/QA_REPORT.md` answers an outside code review. All nine reviews were made by AI agents; the reviewers' estimates of the entry's chance of winning have been taken out of these files, and nothing else in them was changed |
 | Which agent did what | `docs/AGENT_LOG.md` |
 | Playable build | This folder is the build: open `index.html` through any static server |
 | Build and run instructions | This file |

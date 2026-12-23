@@ -31,6 +31,15 @@ const LIFTS = ['continue', 'hold', 'tapes'];
 /** "amend0" to "amend3": re-record that role and keep the others. */
 const AMEND = /^amend([0-3])$/;
 
+/** How long the one "blocked so far" line of a take stays up, and through how many beats (Z01). */
+export const SO_FAR_TOAST_MS = 4500;
+export const SO_FAR_LINGER_BEATS = 2;
+
+/** Names the take a session is recording: the live role, and the role being re-recorded. */
+function takeKey(session) {
+  return `${session.liveRole}/${session.amending ?? ''}`;
+}
+
 /** A session's scripts in the shape createSession restores (and storage saves). */
 function snapshotOf(session) {
   const snapshot = { recorded: session.recorded, live: session.live };
@@ -303,8 +312,13 @@ export class PlayFlow {
     this.back = restoredBack;
     // True while the toast on screen is about the beat just played (see clearBeatToast).
     this.beatToast = false;
-    // The take whose "blocked so far" line has been shown: it is said once a take (Y02).
+    // How many more beats the toast on screen may stay up before a beat takes it down (Z01).
+    this.linger = 0;
+    // The take and beat at which the "blocked so far" line was shown: it is said once a
+    // take (Y02), and again when that beat is taken back by Undo or Retake (Z01).
     this.soFarNoted = null;
+    // The same for the sentence a screen reader hears (Z04).
+    this.soFarHeard = null;
     this.paused = false;
     this.run = null;
     this.cardUp = false;
@@ -619,6 +633,7 @@ export class PlayFlow {
         if ((isMove || command === 'hold') && this.phase === 'play') {
           this.host.toast('Back to your take');
           this.beatToast = true;
+          this.linger = 0;
         }
         break;
       case 'stuck':
@@ -654,7 +669,7 @@ export class PlayFlow {
     this.lastPressAt = this.clock.now();
     this.discarded = null;
     this.back = null;
-    this.clearBeatToast();
+    this.beatPassed();
     const staged = this.staged(events);
     this.host.move(session.state, staged, this.tweenMs);
     this.playEvents(staged, session.liveRole, action, session.states[session.beat - 1], session.state);
@@ -895,8 +910,16 @@ export class PlayFlow {
     else this.host.snap(next.state);
     this.host.curtain(1, this.reduced ? 120 : 320);
     this.host.sound(sound);
+    // A "blocked so far" line whose beat has been taken back, or that belongs to another
+    // take, may be said again (Z01, Z04).
+    const key = takeKey(next);
+    for (const name of ['soFarNoted', 'soFarHeard']) {
+      const noted = this[name];
+      if (noted && (noted.take !== key || next.beat < noted.beat)) this[name] = null;
+    }
     if (!toast) this.clearBeatToast();
     this.beatToast = false;
+    this.linger = 0;
     if (toast) {
       this.host.toast(toast);
       this.beatToast = passing;
@@ -913,6 +936,7 @@ export class PlayFlow {
     if (toast) {
       this.host.toast(toast);
       this.beatToast = false;
+      this.linger = 0;
     }
   }
 
@@ -922,9 +946,20 @@ export class PlayFlow {
    * and say something that no longer holds (X10).
    */
   clearBeatToast() {
+    this.linger = 0;
     if (!this.beatToast) return;
     this.beatToast = false;
     this.host.untoast?.();
+  }
+
+  /**
+   * A beat is about to be played: the toast about the beat before comes down, unless it
+   * was given some beats to stay (the "blocked so far" line, which is long and is said
+   * once: Z01).
+   */
+  beatPassed() {
+    if (this.beatToast && this.linger > 0) this.linger -= 1;
+    else this.clearBeatToast();
   }
 
   /* ---------------------------------------------------- end of a take */
@@ -1237,6 +1272,18 @@ export class PlayFlow {
     return 'a crate was in the way';
   }
 
+  /** The same in fewer words, for the one "blocked so far" line of a take (Z01). */
+  blockerShort(event, before, after = before) {
+    const colour = this.shutDoor(event, before);
+    if (colour) return `${DOOR_STYLES[colour].name} door shut`;
+    if (!event.to) return 'the way is shut';
+    const [x, y] = event.to;
+    if (tileAt(this.level, x, y) === '#') return 'a wall in the way';
+    const actor = blockingRole(event, before, after);
+    if (actor >= 0) return `Role ${roleStyle(actor).letter} in the way`;
+    return 'a crate in the way';
+  }
+
   /**
    * Says on screen why a blocked move counts, at the beat it happens (W09, X05). The rule
    * (PRD 4.3): a blocked move is a flub in the run opening night will play. So:
@@ -1248,7 +1295,8 @@ export class PlayFlow {
    *   the line warns that it will be a flub. The warning is only given while the live role
    *   is sure to stand where it will on opening night (Y01, see offPlan);
    * - while part of the cast is still to come, a replaying role's blocked move is "blocked
-   *   so far", said once a take (Y02).
+   *   so far", said once a take (Y02). That line stays up longer than the others and comes
+   *   back when its beat is undone or the take is cleared (Z01).
    * A tape stopped by an actor or a crate is the point of Act III and gets no line. In a
    * tape scene flubs cost nothing (there is no Clean ribbon), so only the shut-door line of
    * W09 is shown there.
@@ -1261,9 +1309,10 @@ export class PlayFlow {
     // Whether a flub costs the player anything in this scene.
     const counts = !this.level.improv;
     const soFar = this.provisional();
-    const take = `${live}/${session.amending ?? ''}`;
+    const take = takeKey(session);
     for (const event of events) {
       let line = '';
+      let long = false;
       if (event.type === 'flub') {
         const letter = roleStyle(event.role).letter;
         if (event.role === live) line = counts ? `Role ${letter} flubbed: ${this.blocker(event, before, after)} · ${undo} takes it back` : '';
@@ -1271,17 +1320,22 @@ export class PlayFlow {
           // With part of the cast still to come this is not a flub yet: said once a take,
           // and without the word (Y02).
           if (!soFar) line = `Role ${letter} flubbed: ${this.blocker(event, before, after)}`;
-          else if (this.soFarNoted !== take) {
-            this.soFarNoted = take;
-            line = `Role ${letter} is blocked so far: ${this.blocker(event, before, after)}. A role still to come may clear the way`;
+          else if (this.soFarNoted?.take !== take) {
+            this.soFarNoted = { take, beat };
+            line = `Role ${letter} blocked so far: ${this.blockerShort(event, before, after)}. A later role may clear the way`;
+            long = true;
           }
         }
       } else if (counts && event.type === 'bump' && event.to && tileAt(this.level, event.to[0], event.to[1]) === '#' && !this.offPlan(beat)) {
         line = `Blocked by a wall: on opening night that will be a flub · ${undo} takes it back`;
       }
       if (line) {
-        this.host.toast(line);
+        // The "blocked so far" line is said once, so it stays longer and through the next
+        // two beats; the curtain, Undo and Retake still take it down (Z01, Y05).
+        if (long) this.host.toast(line, SO_FAR_TOAST_MS);
+        else this.host.toast(line);
         this.beatToast = true;
+        this.linger = long ? SO_FAR_LINGER_BEATS : 0;
         return;
       }
     }
@@ -1324,9 +1378,19 @@ export class PlayFlow {
   describeBeat(events, before = null, after = null) {
     const parts = [];
     const soFar = this.provisional();
+    const take = takeKey(this.session);
     for (const event of events) {
-      if (event.type === 'flub' && soFar) parts.push(`Role ${roleStyle(event.role).letter} is blocked so far.`);
-      else if (event.type === 'flub') {
+      if (event.type === 'flub' && soFar) {
+        // The sentence is heard once a take, with its reason, like the line on screen;
+        // after that a blocked beat is three words (Z04). It says "not a flub yet" and no
+        // more, which also holds for a tape the live role itself stands in front of (Z03).
+        const letter = roleStyle(event.role).letter;
+        if (this.soFarHeard?.take === take) parts.push(`Role ${letter} blocked.`);
+        else {
+          this.soFarHeard = { take, beat: this.session.beat };
+          parts.push(`Role ${letter} is blocked so far: ${this.blockerShort(event, before ?? this.session.state, after ?? this.session.state)}. Not a flub yet.`);
+        }
+      } else if (event.type === 'flub') {
         const colour = this.shutDoor(event, before);
         parts.push(colour ? `Role ${roleStyle(event.role).letter} flubbed: the ${DOOR_STYLES[colour].name} door was shut.` : `Role ${roleStyle(event.role).letter} flubbed.`);
       } else if (event.type === 'bump') parts.push('Blocked.');

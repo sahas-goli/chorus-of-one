@@ -6,8 +6,8 @@
 import { StageAnimator, clamp, lerp, progress } from './anim.js';
 import { StageRenderer, drawAvatar } from './render.js';
 import { attachStagePointer } from './input.js';
-import { PlayFlow, listLetters } from './flow.js';
-import { actCardFor, beatTrackModel, escapeHtml, hintFor, nudgesOf, placeClear, sceneLabel, statusLine } from './model.js';
+import { PlayFlow, SO_FAR_TOAST_MS, listLetters } from './flow.js';
+import { BLOCKED_RULE, actCardFor, beatTrackModel, countPart, escapeHtml, hintFor, nudgesOf, placeClear, sceneLabel, statusLine } from './model.js';
 import { roleStyle } from './theme.js';
 import { ICONS, rosette } from './icons.js';
 
@@ -92,6 +92,11 @@ export class PlayScreen {
     $('hints').addEventListener('click', (event) => {
       const button = event.target instanceof Element ? event.target.closest('[data-act="hide-nudge"]') : null;
       if (button) this.command('hide-nudge', event.detail > 0 ? 'pointer' : 'keyboard');
+    });
+    // A touch screen shows no tooltip: a tap on the "N blocked so far" count gives its rule
+    // as a line on screen (Z01).
+    $('beat-status').addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest('.blocked-count')) this.toast(BLOCKED_RULE, SO_FAR_TOAST_MS);
     });
     const direction = $('scene-direction');
     direction.addEventListener('click', (event) => {
@@ -322,7 +327,11 @@ export class PlayScreen {
     } else this.onExit('finale');
   }
 
-  toast(text) {
+  /**
+   * @param {string} text
+   * @param {number} [ms] how long the line stays up when nothing takes it down sooner
+   */
+  toast(text, ms = 2200) {
     const el = $('toast');
     el.textContent = text;
     el.hidden = false;
@@ -330,7 +339,7 @@ export class PlayScreen {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       el.hidden = true;
-    }, 2200);
+    }, ms);
   }
 
   /** Takes the toast down at once: what it said was about a beat that has passed (X10). */
@@ -715,9 +724,7 @@ export class PlayScreen {
       `Beat <b>${hud.beat}</b>/${hud.beats}`,
       hud.preview ? '' : `<span ${counts}>${hud.taped ? 'Your moves' : 'Moves'} <b>${hud.steps}</b></span>`,
       hud.preview || hud.par === null ? '' : `<span ${counts}>Par ${hud.par}</span>`,
-      !hud.flubs ? '' : hud.soFar
-        ? `<span class="blocked-count" title="A role still to come may clear the way. Only a move that is blocked on opening night is a flub.">${hud.flubs} blocked so far</span>`
-        : `<span class="flub-count">${hud.flubs} flub${hud.flubs === 1 ? '' : 's'}</span>`,
+      countPart(hud),
     ]);
     $('btn-undo').disabled = !hud.canUndo;
     $('btn-retake').disabled = !hud.canRetake;

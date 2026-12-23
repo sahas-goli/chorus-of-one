@@ -533,6 +533,74 @@ async function main() {
       assert.deepEqual(problems, [], 'eighth review checks: no console errors');
     }
 
+    // ------------------------------------------------- ninth review (Z01, Z02)
+    {
+      const billing = pick((def) => def.id === 'a2s8', 'scene a2s8');
+      const blocking = pick((def) => def.id === 'a3s2', 'scene a3s2');
+      const layout = (page) =>
+        page.evaluate(() => {
+          const box = (id) => document.getElementById(id).getBoundingClientRect();
+          return { status: Math.round(box('beat-status').height), track: Math.round(box('beat-track').top), stage: Math.round(box('stage').height) };
+        });
+      for (const [width, height, touch] of [[1440, 900, false], [1366, 650, false], [1280, 800, false], [390, 844, true], [360, 640, true]]) {
+        const nine = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch });
+        const p9 = await nine.newPage();
+        watch(p9);
+        await p9.goto(base);
+        await p9.waitForSelector('#screen-title:not([hidden])');
+        // Z02: in a scene with tapes the beat line has its final shape from the first beat,
+        // so the count that appears on the fourth beat moves nothing.
+        await load(p9, blocking);
+        await press(p9, 'UUW');
+        await p9.waitForTimeout(250);
+        const before = await layout(p9);
+        assert.equal(await p9.locator('#beat-status .blocked-count').isVisible(), false, 'Z02: no count is seen before a move is blocked');
+        await press(p9, 'R');
+        await p9.waitForTimeout(250);
+        assert.match(await p9.locator('#beat-status .seg:not(.ghost) .blocked-count').textContent(), /^1 blocked$/, 'Z02: the short count in a tape scene');
+        assert.deepEqual(await layout(p9), before, `Z02: nothing moves when the count appears at ${width}x${height}`);
+        if (width === 1440 || touch) {
+          // Z01: the one line of the take is still up after three seconds, and is gone
+          // after five; it survives two more beats and not a third.
+          await load(p9, billing);
+          await press(p9, 'UWWWDDDLLLLLLL');
+          await nextTake(p9);
+          await press(p9, 'DDWWWW');
+          const toast = p9.locator('#toast');
+          assert.match(await toast.textContent(), /^Role A blocked so far: .* door shut\. A later role may clear the way$/, 'Z01: the shorter line');
+          const lines = await toast.evaluate((el) => {
+            const style = getComputedStyle(el);
+            const inner = el.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 2 * parseFloat(style.borderTopWidth);
+            return Math.round(inner / parseFloat(style.lineHeight));
+          });
+          assert.ok(lines <= 2, `Z01: the line takes at most two lines at ${width}x${height} (${lines})`);
+          await p9.waitForTimeout(3000);
+          assert.ok(await toast.isVisible(), 'Z01: still up after three seconds');
+          await p9.waitForTimeout(2000);
+          assert.ok(await toast.isHidden(), 'Z01: and down after five');
+          await p9.keyboard.press('KeyR');
+          await press(p9, 'DDWWWW');
+          assert.match(await toast.textContent(), /blocked so far/, 'Z01: shown again after Retake');
+          assert.ok(await toast.isVisible());
+          await press(p9, 'WW');
+          assert.ok(await toast.isVisible(), 'Z01: two more beats leave it up');
+          await press(p9, 'W');
+          assert.ok(await toast.isHidden(), 'Z01: the third takes it down');
+          // Z01: a tap (or click) on the count gives the rule that the tooltip gives.
+          if (touch) await p9.tap('#beat-status .blocked-count');
+          else await p9.click('#beat-status .blocked-count');
+          assert.match(await toast.textContent(), /^Not flubs yet: /, 'Z01: the rule is shown on a tap');
+          assert.ok(await toast.isVisible());
+          // The tap is not a beat and does not take the keys away from the game.
+          const beat = (await state(p9)).beat;
+          await press(p9, 'W');
+          assert.equal((await state(p9)).beat, beat + 1, 'Z01: Space still waits a beat after the tap');
+        }
+        await nine.close();
+      }
+      assert.deepEqual(problems, [], 'ninth review checks: no console errors');
+    }
+
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     watch(page);
