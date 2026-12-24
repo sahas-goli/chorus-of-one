@@ -219,7 +219,8 @@ describe('opening night', () => {
     const played = openingNotes({ ...given, timing });
     const tune = (score, beat) => score[beat].find((n) => n.voice === 'clarinet');
     assert.ok(Math.abs(tune(played, 1).at - 0.021) < 1e-9);
-    assert.equal(tune(played, 2).at, -0.04, 'never more than 40 ms from the beat');
+    assert.equal(tune(played, 2).at, -0.11, 'a beat that was off is heard off: half of it, at most 110 ms');
+    assert.ok(tune(played, 2).vel <= tune(plain, 2).vel * 0.5 + 1e-9 && tune(played, 2).len <= 0.6 * 0.35 + 1e-9, 'and thin');
     assert.ok(played[1].some((n) => n.voice === 'clarinet*'));
     assert.ok(tune(played, 2).vel < tune(plain, 2).vel);
   });

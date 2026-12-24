@@ -214,9 +214,9 @@ describe('fix 3: the first press is judged like any other', () => {
     assert.equal(host.toasts.filter((text) => /^Crate push/.test(text)).length, 1);
     lift();
     keys('WWDD', 600);
-    assert.match(host.toasts.at(-1), /^Handoff together: Role A and Role B$/);
+    assert.match(host.toasts.at(-1), /^Handoff landed: Role A, then Role B, both on the pulse$/);
     keys('D', 750);
-    assert.match(host.toasts.at(-1), /^Handoff together/, 'one handoff is enough: a later push off the pulse is not nagged about');
+    assert.match(host.toasts.at(-1), /^Handoff landed/, 'one handoff is enough: a later push off the pulse is not nagged about');
   });
 
   test('the take side says what to do as well', () => {

@@ -446,7 +446,7 @@ export class PlayScreen {
     this.fitCard();
     // Enter on the default button must never throw work away: the docked card focuses
     // Undo (one beat back), not Retake.
-    const button = docked ? this.dock.querySelector('[data-act="undo"]') : kind === 'result' ? this.overlay.querySelector('[data-act="next"]') : null;
+    const button = docked ? this.dock.querySelector('[data-act="undo"]') : kind === 'result' ? this.overlay.querySelector('.handoff-again [data-act]') ?? this.overlay.querySelector('[data-act="next"]') : null;
     if (button) {
       button.focus({ preventScroll: true });
       button.scrollIntoView({ block: 'nearest' });
@@ -523,7 +523,10 @@ export class PlayScreen {
       if (result) {
         // Otherwise it goes where it covers nobody: the actors on their marks are the
         // picture the player worked for (sixth review, W08).
-        const spot = placeClear({ w, h, vw, vh, stage, avoid: this.actorRects() });
+        // In tempo the beat track shows where the handoff landed or was missed, so the card
+        // keeps off it as well when there is a place that does (cold play-test, fix 5).
+        const shown = card.classList.contains('has-handoff') ? placeClear({ w, h, vw, vh, stage, avoid: [...this.actorRects(), track] }) : null;
+        const spot = shown?.clear ? shown : placeClear({ w, h, vw, vh, stage, avoid: this.actorRects() });
         card.style.top = `${spot.top}px`;
         card.style.left = `${spot.left}px`;
         return;
@@ -626,18 +629,26 @@ export class PlayScreen {
       .join('');
     const { tempo, handoff } = info;
     const why = !tempo || tempo.earned ? '' : tempo.short ? ` Time ${tempo.short} more move${tempo.short === 1 ? '' : 's'} to qualify.` : ' The mark is for four out of five.';
-    return `<div class="card card-result" role="dialog" aria-labelledby="result-title">
+    // In tempo the handoff is the award: it leads the card, and after a miss the way to try
+    // again is the button in hand. "Bravo!" and the count of moves step back to one line.
+    const again = handoff && !handoff.together ? (handoff.missed ?? [handoff.again]).filter(Boolean) : [];
+    const head = handoff
+      ? `<h3 id="result-title" class="result-title handoff-title ${handoff.together ? 'earned' : 'missed'}">${ICONS.handoff}Handoff ${handoff.together ? 'landed' : 'missed'}</h3>
+          <p class="handoff-line">${escapeHtml(handoff.line)}</p>
+          ${again.length ? `<p class="handoff-again">${again.map(({ role, letter }, i) => `<button class="btn${i === 0 ? ' btn-primary' : ''}" type="button" data-act="amend${role}" title="The other takes are kept">Record ${letter} again</button>`).join('')}</p>` : ''}
+          <p class="result-summary result-bravo"><b>Bravo!</b> ${escapeHtml(info.summary)}</p>`
+      : `<h3 id="result-title" class="result-title">Bravo!</h3>
+          <p class="result-summary">${escapeHtml(info.summary)}</p>`;
+    return `<div class="card card-result${handoff ? ' has-handoff' : ''}" role="dialog" aria-labelledby="result-title">
         <div class="result-head">
           <p class="card-eyebrow">${escapeHtml(info.label)} · ${escapeHtml(info.title)}</p>
-          <h3 id="result-title" class="result-title">Bravo!</h3>
-          <p class="result-summary">${escapeHtml(info.summary)}</p>
+          ${head}
         </div>
         <ul class="awards${info.ribbons.length === 1 ? ' single' : ''}">${ribbons}</ul>
         <div class="result-actions">
           ${tempo ? `<p class="tempo-mark ${tempo.earned ? 'earned' : 'missed'}">${ICONS.note}<b>In time</b><span class="sr-only">${tempo.earned ? ' mark earned.' : ' mark not earned.'}</span> <span class="award-note">${tempo.inTime} of ${tempo.judged}<span class="tempo-more"> beats on the pulse</span>${tempo.unjudged ? ` · ${tempo.unjudged} move${tempo.unjudged === 1 ? '' : 's'} not judged` : ''}.${why}</span></p>` : ''}
-          ${handoff ? `<p class="tempo-mark handoff-mark ${handoff.together ? 'earned' : 'missed'}">${ICONS.handoff}<b>Handoff</b><span class="sr-only">${handoff.together ? ' landed.' : ' missed.'}</span> <span class="award-note">${escapeHtml(handoff.line)}</span>${handoff.again ? ` <button class="btn" type="button" data-act="amend${handoff.again.role}" title="The other takes are kept">Record ${handoff.again.letter} again</button>` : ''}</p>` : ''}
           <div class="card-buttons">
-            <button class="btn btn-primary" type="button" data-act="next">${info.last ? 'Curtain call' : 'Next scene'}</button>
+            <button class="btn${again.length ? '' : ' btn-primary'}" type="button" data-act="next">${info.last ? 'Curtain call' : 'Next scene'}</button>
             <button class="btn" type="button" data-act="replay">Replay</button>
             <button class="btn" type="button" data-act="scenes">Scenes</button>
           </div>
@@ -775,7 +786,7 @@ export class PlayScreen {
           el.dataset.key = key;
           el.innerHTML = cell.action ? `${ICONS[cell.action]}${cell.kind === 'flub' ? '<span class="flub-badge" aria-hidden="true">!</span>' : ''}` : '';
           const what = cell.action ? ACTION_WORDS[cell.action] : 'empty';
-          const extra = `${cell.kind === 'flub' ? ', flubbed' : cell.kind === 'bump' ? ', blocked' : ''}${timing === 'in' ? ', in time' : ''}${hand === 'landed' ? ', handoff together' : hand ? ', handoff' : ''}`;
+          const extra = `${cell.kind === 'flub' ? ', flubbed' : cell.kind === 'bump' ? ', blocked' : ''}${timing === 'in' ? ', in time' : ''}${hand === 'landed' ? ', handoff landed' : hand ? ', handoff' : ''}`;
           el.setAttribute('aria-label', `Beat ${b + 1}: ${what}${extra}`);
         }
       });
@@ -831,7 +842,11 @@ export class PlayScreen {
    */
   syncPulse() {
     const { pulse } = this;
-    const playing = this.flow?.phase === 'play' && this.session.status === 'playing' && this.pausedAt === null && this.getSettings().tempo;
+    const { tempo } = this.getSettings();
+    const playing = this.flow?.phase === 'play' && this.session.status === 'playing' && this.pausedAt === null && tempo;
+    // Switched on in the middle of a take: its card is gone, so the goal is said now.
+    if (playing && this.tempoWas === false) this.flow.noteTempo();
+    if (this.flow) this.tempoWas = tempo;
     if (playing === pulse.running) return;
     const now = performance.now();
     if (playing) {

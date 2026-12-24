@@ -198,6 +198,11 @@ export function beatNotes({ act, beat, beats, ending = 'home', voices, fast = fa
   return notes;
 }
 
+/** On opening night a beat that was off the pulse is heard this many ms early or late at most. */
+export const LATE_MS = 110;
+/** Seconds between the notes of the flourish on a landed handoff. */
+const FLOURISH_STEP = 0.075;
+
 /** A small number that is always the same for the same place: how a player is a little early or late. */
 const sway = (role, beat) => (((role + 1) * 37 + (beat + 3) * 61) % 17) / 8 - 1;
 
@@ -256,14 +261,18 @@ export function openingNotes({ act, events, roles, taped = 0, pace, timing = [],
       else if (!last && !ring && !(entered[role] && changes)) continue;
       const midi = noteFor(act, role, beat, beats, event?.action ?? 'W');
       const played = timing[role]?.[beat] ?? null;
-      const off = played ? Math.max(-40, Math.min(40, played.off * 0.35)) / 1000 : sway(role, beat) * 0.009;
+      // The player's own timing is heard: a beat on the pulse keeps a little of its lean, and one
+      // that was off comes in early or late by half of what it was (at most LATE_MS) and thin.
+      const thin = played?.mark === 'off' && !last;
+      const lean = thin ? Math.max(-LATE_MS, Math.min(LATE_MS, played.off * 0.5)) : played ? Math.max(-40, Math.min(40, played.off * 0.35)) : null;
+      const off = lean === null ? sway(role, beat) * 0.009 : lean / 1000;
       let sustain = 1;
       while (sustain < chordLeft && !at(role, beat + sustain)) sustain += 1;
       const note = { part, voice: part, midi, at: off, len: sustain * beat$ * 0.96, vel: event ? accent : 0.5 * swell };
       if (part === 'pluck' || part === 'celesta') note.len = 1.3;
       if (onTape[role]) note.tape = true;
       if (flub && !last) Object.assign(note, { len: Math.min(0.3, beat$ * 0.9), bend: -3 });
-      if (played?.mark === 'off') note.vel *= 0.75;
+      if (thin) Object.assign(note, { vel: note.vel * 0.5, len: Math.min(note.len, beat$ * 0.35), thin: true });
       if (ring) Object.assign(note, { len: 1.4, vel: 1 });
       if (last) Object.assign(note, { at: [0.03, 0, 0.07, 0.015][role], len: 1.7, vel: 1 });
       notes.push(note);
@@ -298,6 +307,14 @@ export function openingNotes({ act, events, roles, taped = 0, pace, timing = [],
       if (roles < 2 || !(at(1, beat) || last || entered[1])) {
         notes.push({ part: 'pluck', voice: 'pit-bass', midi: noteFor(act, 1, beat, beats), at: 0, len: 1.2, vel: 0.62 * swell });
       }
+    }
+    // A handoff that was landed gets a flourish of its own: the chord run upwards on the
+    // celesta, high above the band, and the brush struck hard.
+    if (rings.some((r) => r.beat === beat)) {
+      for (const [i, midi] of ladder(harmony.triad, [84, 100]).slice(0, 4).entries()) {
+        notes.push({ part: 'celesta', voice: `flourish${i}`, midi, at: i * FLOURISH_STEP, len: 1.4, vel: 0.9, flourish: true });
+      }
+      notes.push({ part: 'brush', voice: 'flourish-brush', midi: 0, at: 0, len: 0.14, vel: 0.9, flourish: true });
     }
     if (last && roles < 2) notes.push({ part: 'pluck', voice: 'pit-low', midi: noteFor(act, 1, beat, beats), at: 0, len: 1.6, vel: 0.7 });
     if (!last) {

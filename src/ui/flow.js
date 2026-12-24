@@ -113,8 +113,8 @@ export const REPLAY_PACE_MS = 400;
 const STALL_MS = 60;
 /** What "Play in tempo" asks for in a scene that has a handoff (handoff.js), on its first card. */
 export const TEMPO_GOAL = {
-  door: 'Play as the lights pulse. Your goal is the handoff: one role steps on a plate, another goes through its door, both on the pulse.',
-  crate: 'Play as the lights pulse. Your goal is the handoff: one role pushes the crate, another pushes it on, both on the pulse.',
+  door: 'Play as the lights pulse. Your goal is the handoff: one role steps on a plate, then another goes through its door, each on the pulse.',
+  crate: 'Play as the lights pulse. Your goal is the handoff: one role pushes the crate, then another pushes it on, each on the pulse.',
 };
 /** What the first card says in tempo in a scene without a handoff. */
 export const TEMPO_PLAIN = 'Play as the lights pulse: a move on the tick is in time. Off the pulse is still a move.';
@@ -563,7 +563,7 @@ export class PlayFlow {
     let goal = null;
     if (this.goal && this.pulse()) {
       if (first && !later) goal = TEMPO_GOAL[this.goal];
-      else if (this.goal === 'door') goal = this.plateGoal();
+      else goal = this.laterGoal();
     }
     if (goal) notes.push(goal);
     // In a scene without a handoff the first card still says that there is a pulse to move to.
@@ -1186,10 +1186,11 @@ export class PlayFlow {
     this.setPhase('opening');
     yield* this.curtainTo(1, again ? 560 : 260);
     const pace = this.pulse() ?? (again ? REPLAY_PACE_MS : openingPace(beats));
+    const landed = this.landed();
     const notes = openingNotes({
       act: this.level.act, events: replay.events, roles: this.level.roles, taped: this.level.given.length, pace,
       timing: scripts.map((_, role) => session.marksOf(role)),
-      rings: this.landed().map(({ give, take }) => ({ beat: take.beat, roles: [give.role, take.role] })),
+      rings: landed.map(({ give, take }) => ({ beat: take.beat, roles: [give.role, take.role] })),
     });
     let began = this.clock.now();
     for (let beat = 0; beat < beats; beat += 1) {
@@ -1198,6 +1199,9 @@ export class PlayFlow {
       this.playEvents(replay.events[beat], -1, null, replay.states[beat], replay.states[beat + 1]);
       const { triad, seventh } = chordAt(this.level.act, beat, beats);
       this.host.music?.(notes[beat], { beat, pace }, [...triad, seventh]);
+      // The handoff is the award of tempo: on opening night it is named on the beat it lands.
+      const rung = landed.find(({ take }) => take.beat === beat);
+      if (rung) this.host.toast(`Handoff landed: Role ${roleStyle(rung.give.role).letter}, then Role ${roleStyle(rung.take.role).letter}`);
       this.playhead = beat + 1;
       this.host.sync();
       began = yield* this.untilBeat(began, (beat + 1) * pace);
@@ -1266,22 +1270,43 @@ export class PlayFlow {
   }
 
   /**
-   * The goal line of a later take in a scene whose handoff is a door: the plate is down, so go
-   * through on the pulse; or, when no plate step of an earlier take was on the pulse, which
-   * role to record again, since this take cannot land the handoff as things stand.
-   * @returns {string|null} null when no earlier take puts a plate down
+   * The goal line of a later take in tempo. When an earlier take has done its half on the
+   * pulse: what is left to do. When its half was off the pulse: which role to record again,
+   * since this take cannot land the handoff as things stand. When the earlier takes have no
+   * half of it (the second role owns the plate, or pushes first): that it is still to land.
+   * @returns {string|null} null in a scene without a handoff
    */
-  plateGoal() {
+  laterGoal() {
     const { session, level } = this;
+    if (!this.goal) return null;
+    const crate = this.goal === 'crate';
     const live = session.liveRole;
-    const holds = handoffs(level, session.scripts).holds.filter(({ role }) => role !== live);
-    if (!holds.length) return null;
+    const found = handoffs(level, session.scripts);
+    const halves = (crate ? found.pushes : found.holds).filter(({ role }) => role !== live);
+    if (!halves.length) {
+      return crate
+        ? 'The handoff is still to land: one role pushes the crate, another pushes it on, each on the pulse.'
+        : 'The handoff is still to land: a step onto a plate, then the walk through its door, each on the pulse.';
+    }
     const onPulse = ({ role, beat }) => role < level.given.length || session.marksOf(role)[beat]?.mark === 'in';
-    if (holds.some(onPulse) || this.landed().length) return 'A ringed beat puts a plate down: go through its door on the pulse.';
-    const { role } = holds[0];
+    if (halves.some(onPulse) || this.landed().length) {
+      return crate ? 'An earlier role pushes the crate: push it on, on the pulse.' : 'A ringed beat puts a plate down: go through its door on the pulse.';
+    }
+    const { role, beat } = halves[0];
     const { letter } = roleStyle(role);
-    const how = session.marksOf(role)[holds[0].beat]?.mark === 'off' ? 'was off the pulse' : 'was played without the pulse';
-    return `Role ${letter}'s plate step ${how}: ${this.control(`press ${role + 1} to record ${letter} again`, `record ${letter} again`)} and the handoff can be landed.`;
+    const how = session.marksOf(role)[beat]?.mark === 'off' ? 'was off the pulse' : 'was played without the pulse';
+    return `Role ${letter}'s ${crate ? 'crate push' : 'plate step'} ${how}: ${this.control(`press ${role + 1} to record ${letter} again`, `record ${letter} again`)} and the handoff can be landed.`;
+  }
+
+  /**
+   * "Play in tempo" was switched on while a take was running: the toast says the goal that
+   * the take's card could not show.
+   */
+  noteTempo() {
+    if (!this.goal || this.phase !== 'play' || this.mode === 'preview') return;
+    const { session } = this;
+    const goal = session.liveRole > session.locked && session.amending === null ? this.laterGoal() : TEMPO_GOAL[this.goal];
+    if (goal) this.host.toast(goal);
   }
 
   /** The handoffs of the takes as they stand that were landed together, up to a beat of the run. */
@@ -1292,10 +1317,13 @@ export class PlayFlow {
   }
 
   /**
-   * How the solved run did at the scene's tempo goal: one handoff on the pulse is enough. When
-   * there is none, the one that came nearest is named, with who missed it and which role to
-   * record again. Null when the scene has no such goal or nothing was played to the pulse.
-   * @returns {{together: boolean, line: string, again: {role: number, letter: string}|null}|null}
+   * How the solved run did at the scene's tempo goal: one handoff on the pulse is enough, and
+   * every one that was landed is counted. When there is none, the one that came nearest is
+   * named, with every role of the player's that missed it: each can be recorded again from the
+   * card. Null when the scene has no such goal or nothing was played to the pulse.
+   * @returns {{together: boolean, line: string, landed: number, total: number,
+   *   again: {role: number, letter: string}|null, missed: {role: number, letter: string}[]}|null}
+   *   again: the first of `missed`
    */
   handoff() {
     const { session, level } = this;
@@ -1303,11 +1331,22 @@ export class PlayFlow {
     if (!this.goal || !session.scripts.some((_, role) => marksOf(role).some(Boolean))) return null;
     const { pairs } = handoffs(level, session.scripts);
     if (!pairs.length) return null;
-    const best = pairs.map((pair) => ({ pair, misses: missesOf(level, pair, marksOf) })).reduce((a, b) => (b.misses.length < a.misses.length ? b : a));
-    const letters = [best.pair.give, best.pair.take].map(({ role }) => roleStyle(role).letter);
-    if (!best.misses.length) return { together: true, line: `Role ${letters[0]} and Role ${letters[1]}, together on the pulse.`, again: null };
-    const [{ role }] = best.misses;
-    return { together: false, line: `${best.misses.map(({ line }) => line).join('. ')}.`, again: { role, letter: roleStyle(role).letter } };
+    const judged = pairs.map((pair) => ({ pair, misses: missesOf(level, pair, marksOf) }));
+    const landed = judged.filter(({ misses }) => !misses.length).map(({ pair }) => pair);
+    const total = pairs.length;
+    const letter = ({ role }) => roleStyle(role).letter;
+    if (landed.length === 1) {
+      const [{ kind, give, take }] = landed;
+      const line = kind === 'crate' ? `Role ${letter(give)} pushed the crate and Role ${letter(take)} pushed it on` : `Role ${letter(give)} put the plate down and Role ${letter(take)} went through its door`;
+      return { together: true, line: `${line}, both on the pulse.`, landed: 1, total, again: null, missed: [] };
+    }
+    if (landed.length) {
+      const names = landed.map(({ give, take }) => `${letter(give)} to ${letter(take)}`);
+      return { together: true, line: `${landed.length} handoffs on the pulse: ${names.slice(0, -1).join(', ')} and ${names.at(-1)}.`, landed: landed.length, total, again: null, missed: [] };
+    }
+    const best = judged.reduce((a, b) => (b.misses.length < a.misses.length ? b : a));
+    const missed = [...new Set(best.misses.map(({ role }) => role))].map((role) => ({ role, letter: roleStyle(role).letter }));
+    return { together: false, line: `${best.misses.map(({ line }) => line).join('. ')}.`, landed: 0, total, again: missed[0], missed };
   }
 
   /**
@@ -1327,7 +1366,7 @@ export class PlayFlow {
     const clean = misses.findIndex((list) => !list.length);
     if (clean >= 0) {
       const { give, take } = taken[clean];
-      this.host.toast(`Handoff together: Role ${roleStyle(give.role).letter} and Role ${roleStyle(take.role).letter}`);
+      this.host.toast(`Handoff landed: Role ${roleStyle(give.role).letter}, then Role ${roleStyle(take.role).letter}, both on the pulse`);
     } else {
       const [miss] = misses[0];
       const { role, line } = miss;

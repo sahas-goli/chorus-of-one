@@ -129,12 +129,12 @@ describe('a handoff in tempo', () => {
     play('WRWLL');
     assert.equal(flow.hud().hands.get('0/1'), 'ring', 'the plate is waiting for somebody');
     play('WRR');
-    assert.match(host.toasts.at(-1), /^Handoff together: Role A and Role B$/);
+    assert.match(host.toasts.at(-1), /^Handoff landed: Role A, then Role B, both on the pulse$/);
     assert.equal(flow.hud().hands.get('0/1'), 'landed');
     assert.equal(flow.hud().hands.get('1/2'), 'landed');
     play('RR');
     assert.equal(host.solves[0].handoff, true);
-    assert.deepEqual(result().handoff, { together: true, line: 'Role A and Role B, together on the pulse.', again: null });
+    assert.deepEqual(result().handoff, { together: true, line: 'Role A put the plate down and Role B went through its door, both on the pulse.', landed: 1, total: 1, again: null, missed: [] });
     const rung = host.music$.filter(({ replay }) => replay).map(({ notes }) => notes.filter(({ voice, len }) => voice.endsWith('!') && len > 1).map(({ part }) => part));
     assert.deepEqual(rung, [[], [], ['clarinet', 'pluck'], [], []]);
   });
@@ -145,7 +145,7 @@ describe('a handoff in tempo', () => {
     play('WRRRR', ['in', 'in', 160]);
     assert.match(host.toasts.at(-1), /^Handoff missed: Role B was 160 ms late through the door \(beat 3\)/);
     assert.equal('handoff' in host.solves[0], false);
-    assert.deepEqual(result().handoff, { together: false, line: 'Role B was 160 ms late through the door (beat 3).', again: { role: 1, letter: 'B' } });
+    assert.deepEqual(result().handoff, { together: false, line: 'Role B was 160 ms late through the door (beat 3).', landed: 0, total: 1, again: { role: 1, letter: 'B' }, missed: [{ role: 1, letter: 'B' }] });
     flow.cardAction('amend1');
     assert.deepEqual([flow.phase, flow.session.liveRole, flow.session.scripts], ['play', 1, ['WRWLL', '']]);
     play('WRRRR');
@@ -157,7 +157,7 @@ describe('a handoff in tempo', () => {
     play('WRWLL', ['in', -200]);
     play('WRRRR');
     const { handoff } = result();
-    assert.deepEqual(handoff, { together: false, line: 'Role A was 200 ms early onto the plate (beat 2).', again: { role: 0, letter: 'A' } });
+    assert.deepEqual(handoff, { together: false, line: 'Role A was 200 ms early onto the plate (beat 2).', landed: 0, total: 1, again: { role: 0, letter: 'A' }, missed: [{ role: 0, letter: 'A' }] });
     flow.cardAction('amend0');
     assert.equal(flow.session.liveRole, 0);
     play('WRWLL');
