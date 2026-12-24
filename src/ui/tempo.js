@@ -3,20 +3,20 @@
  * All times are milliseconds on one clock, the one event timestamps use; audio.js works out
  * when a tick has to be played to be heard at such a time.
  *
- * Off the pulse is still a move. Thinking is free: after a pause the pulse has gone quiet,
- * and the next press starts it again from where the player comes in.
+ * The pulse is a fixed grid from the moment a take begins: it is heard until the curtain,
+ * however long the player thinks, and it never moves for a press. So every press is judged
+ * against the tick that is heard, the first of a take and the first after a pause included.
+ * Off the pulse is still a move.
  */
 
 /** How far from the pulse a press still counts, as a share of the beat: 120 ms at 100 bpm. */
 const WINDOW = 0.2;
-/** A press this many beats after the one before comes after a pause, and is not judged. */
-const PAUSE = 2.5;
-/** The pulse sounds in full for this many beats without a press, then fades over as many again. */
+/** The pulse sounds in full for this many beats without a press, then settles over as many again. */
 const PATIENCE = 4;
+/** How loud the pulse stays while nobody plays: half, which is 6 dB down. It never goes silent. */
+const IDLE = 0.5;
 /** A take is counted in with this many ticks. The player may come in before they are over. */
 const COUNT_IN = 4;
-/** The pulse leans towards the player by this much of each error, so a steady lag wears off. */
-const FOLLOW = 0.15;
 
 /** @param {number} period milliseconds a beat */
 export const windowFor = (period) => period * WINDOW;
@@ -24,10 +24,11 @@ export const windowFor = (period) => period * WINDOW;
 export function createPulse() {
   let period = 0;
   let origin = 0;
-  let lastPress = null;
-  let lastTick = -Infinity;
+  let pressed = false;
+  let lastTick = 0;
   let heard = 0;
-  const nearest = (at) => Math.round((at - origin) / period);
+  // The first tick is one beat after the start: a press before it is early for that one.
+  const nearest = (at) => Math.max(1, Math.round((at - origin) / period));
 
   return {
     get running() {
@@ -40,7 +41,7 @@ export function createPulse() {
     start(now, ms) {
       period = ms;
       origin = now;
-      lastPress = null;
+      pressed = false;
       lastTick = 0;
       heard = now;
     },
@@ -48,31 +49,27 @@ export function createPulse() {
       period = 0;
     },
     /**
-     * A beat was played at `at`.
-     * @returns {{mark: 'in'|'off'|'free', off: number}|null} `free` after a pause; `off` is
-     *   how late the press was in ms (early is negative); null when no pulse is running
+     * A beat was played at `at`. It is judged against the nearest tick of the grid, which
+     * began with the count-in and does not move.
+     * @returns {{mark: 'in'|'off', off: number, twice?: true}|null} `off` is how late the
+     *   press was in ms (early is negative); `twice` marks a press on a tick that already
+     *   has its move, which is off whatever its distance; null when no pulse is running
      */
     press(at) {
       if (!period) return null;
       const tick = nearest(at);
       const off = at - (origin + tick * period);
-      const paused = lastPress === null || at - lastPress > period * PAUSE;
-      lastPress = at;
+      pressed = true;
       heard = at;
-      // One press for a tick: mashing the keys does not keep time.
-      if (Math.abs(off) <= windowFor(period) && tick > lastTick) {
-        lastTick = tick;
-        origin += off * FOLLOW;
-        return { mark: 'in', off };
-      }
-      if (!paused) return { mark: 'off', off };
-      origin = at;
-      lastTick = 0;
-      return { mark: 'free', off: 0 };
+      // One move for a tick: mashing the keys does not keep time.
+      if (tick <= lastTick) return { mark: 'off', off, twice: true };
+      if (Math.abs(off) > windowFor(period)) return { mark: 'off', off };
+      lastTick = tick;
+      return { mark: 'in', off };
     },
     /** The count-in: which of the first four ticks was the last one, 0 before them, null once a beat was played or they are over. */
     countIn(now) {
-      if (!period || lastPress !== null) return null;
+      if (!period || pressed) return null;
       const ticks = Math.floor((now - origin) / period);
       return ticks <= COUNT_IN ? ticks : null;
     },
@@ -80,11 +77,15 @@ export function createPulse() {
     next(now) {
       return origin + (Math.floor((now - origin) / period) + 1) * period;
     },
-    /** How loud the pulse is, 1 to 0: it goes quiet while nobody plays. */
+    /** Whether the tick at `at` is the heavy one of its pair: the first, the third and so on, whatever is played. */
+    strong(at) {
+      return period > 0 && Math.round((at - origin) / period) % 2 !== 0;
+    },
+    /** How loud the pulse is, 1 down to a half: it steps back while nobody plays, and never stops. */
     level(now) {
       if (!period) return 0;
       const idle = (now - heard) / period;
-      return Math.max(0, Math.min(1, 2 - idle / PATIENCE));
+      return Math.max(IDLE, Math.min(1, 1 - ((idle - PATIENCE) / PATIENCE) * (1 - IDLE)));
     },
     /** How bright the pulse is drawn, 1 on the tick and fading to 0 before the next. */
     glow(now) {
@@ -95,7 +96,17 @@ export function createPulse() {
   };
 }
 
-/** Beats in time without a break, counted back from the latest; a pause does not break it. */
+/**
+ * What was wrong with a beat that was off the pulse, in words: "180 ms late", or "a second
+ * move on one beat" when its tick already had a move.
+ * @param {{off: number, twice?: boolean}} mark
+ */
+export function offNote(mark) {
+  if (mark.twice) return 'a second move on one beat';
+  return `${Math.round(Math.abs(mark.off) / 10) * 10} ms ${mark.off < 0 ? 'early' : 'late'}`;
+}
+
+/** Beats in time without a break, counted back from the latest; a beat that was not judged does not break it. */
 export function streakOf(marks) {
   let streak = 0;
   for (let i = marks.length - 1; i >= 0; i -= 1) {
@@ -107,8 +118,9 @@ export function streakOf(marks) {
 
 /**
  * How a performance is judged: "In time" for four of five judged beats on the pulse, waits
- * included. Beats after a pause are left out, but at least half of the player's moves must
- * have been judged, or there was no tempo to speak of.
+ * included. Every press made to the pulse is judged. A beat has no mark when Hold filled it
+ * in or when it was played with tempo switched off, and at least half of the player's moves
+ * must have been judged, or there was no tempo to speak of.
  * @param {({mark: string}|null)[]} marks every beat of the player's roles
  * @param {string} actions the action of each of those beats
  * @returns {{inTime: number, judged: number, short: number, earned: boolean}|null} short: how

@@ -88,12 +88,13 @@ describe('finding 2: a take keeps its own timing', () => {
   test('a wait that Hold fills in is not judged, whatever was undone there before', () => {
     const { flow, keys } = inTempo('a1s1');
     keys('RR', 600);
+    // Every press is judged against the running pulse, after a pause too: one of these four lands on it.
     keys('DDLL', 1600);
     keys('W', 600);
     flow.command('undo');
     flow.command('hold');
     const { inTime, judged, earned } = flow.performance();
-    assert.deepEqual({ inTime, judged, earned }, { inTime: 2, judged: 2, earned: false });
+    assert.deepEqual({ inTime, judged, earned }, { inTime: 3, judged: 6, earned: false });
   });
 
   test('undo across the curtain keeps the marks of the take it goes back to', () => {
@@ -135,10 +136,11 @@ describe('finding 3: late frames and timers', () => {
     play.pressAt = clock.now();
     assert.equal(play.judge().mark, 'in');
     assert.ok(heard.includes(600), 'the tick that the press was in time with');
-    // The pulse has leaned towards the press, and the ticks to come lean with it.
+    // The pulse does not move for a press: the ticks to come stay on the grid they began on.
     for (let i = 0; i < 100; i += 1) { clock.advance(17); play.framePulse(); }
     const steps = heard.slice(2).map((ms, i) => ms - heard[i + 1]);
     assert.ok(steps.length > 2 && steps.every((ms) => Math.abs(ms - 600) < 1), String(heard));
+    assert.ok(heard.every((ms) => ms % 600 === 0), 'every tick is on the grid that the press was judged against');
   });
 
   test('finding 7: a hidden page stops the pulse and takes back its ticks, with no frame drawn', (t) => {
@@ -224,11 +226,12 @@ describe('finding 5: the mark says what it needs', () => {
 
   test('waits alone do not earn it', () => {
     const { keys, flow } = inTempo('a3s1', {}, 640);
+    // 2.7 beats apart: the moves are judged like any press, and two of the four are off the pulse.
     keys('URRU', 1728);
     keys('WWW', 640);
     assert.equal(flow.session.status, 'solved');
     const { inTime, judged, earned } = flow.performance();
-    assert.deepEqual({ inTime, judged, earned }, { inTime: 3, judged: 3, earned: false });
+    assert.deepEqual({ inTime, judged, earned }, { inTime: 5, judged: 7, earned: false });
   });
 });
 

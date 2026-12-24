@@ -25,11 +25,12 @@
         <p class="premise">Tonight's play has four roles and one actor: you. Rehearse each part in its own take, and share the stage with your earlier selves.</p>
         <nav class="title-menu" aria-label="Main menu">
           <button id="btn-play" class="btn btn-primary btn-big" type="button">Play</button>
+          <button id="btn-tempo" class="btn btn-tempo" type="button" role="switch" aria-checked="false" aria-describedby="tempo-more" title="Off the beat still counts as a move. The puzzles and ribbons do not need it"></button>
           <button id="btn-scenes" class="btn" type="button">Scenes</button>
           <button id="btn-settings" class="btn" type="button">Settings</button>
           <button id="btn-credits" class="btn" type="button">Credits</button>
         </nav>
-        <p class="title-tempo"><button id="btn-tempo" class="link-btn" type="button" role="switch" aria-checked="false" title="Off the beat still counts as a move. The puzzles and ribbons do not need it"></button><span class="tempo-more"> A soft pulse to move to, and a handoff to land on it.</span></p>
+        <p id="tempo-more" class="title-tempo">The same scenes with a soft pulse to move to, and a handoff to land on it.</p>
         <p id="title-jump" class="title-jump"><span id="title-jump-lead">Short of time? </span><span id="title-jump-more" class="jump-more">The unusual part is the tapes. </span><button id="btn-jump" class="link-btn" type="button" title="Opens the first scene of Act III. Acts I and II teach the takes, plates, doors and crates it builds on.">Jump to Act III: locked tapes</button></p>
       </div>
       <div id="attract" class="attract" aria-hidden="true">
@@ -66,6 +67,7 @@
         <p id="tempo-count" class="tempo-count" aria-hidden="true" hidden></p>
         <div id="stage-overlay" class="stage-overlay"></div>
         <p id="toast" class="toast" hidden></p>
+        <button id="btn-skip" class="skip-btn" type="button" data-cmd="continue" title="Skip opening night and go to the result (Enter)" hidden>Skip<kbd>Enter</kbd></button>
       </div>
 
       <div id="hints" class="hints">
@@ -106,7 +108,11 @@
         <h2 id="finale-heading" class="finale-heading">Curtain Call</h2>
         <p id="finale-ribbons" class="finale-ribbons"></p>
       </div>
-      <button id="btn-finale" class="btn btn-primary finale-btn" type="button">Skip</button>
+      <nav class="finale-actions" aria-label="After the curtain call">
+        <button id="btn-finale" class="btn btn-primary finale-btn" type="button">Skip</button>
+        <button id="btn-finale-scenes" class="btn finale-btn" type="button" hidden>Scenes</button>
+        <button id="btn-finale-title" class="btn finale-btn" type="button" hidden>Title</button>
+      </nav>
     </section>
 
     <section id="screen-credits" class="screen screen-credits" hidden aria-labelledby="credits-heading">
@@ -137,13 +143,16 @@
           <li>Block an earlier self and it <em>flubs</em>: it stays put, then carries on with its script from there. While part of the cast is still to come a blocked move is free, yours or an earlier role's: the status line counts it as "blocked so far" (in Act III, where the line is short of room, just "blocked"). It is a flub once everyone is on stage. The Clean ribbon wants an opening night with no flubs.</li>
           <li>In the third act some roles are already on tape. You cannot re-record them, only get in their way. Watch tapes plays them alone.</li>
           <li>Got one role wrong? Pick it in the role list beside the beat track (or press 1 to 4 for Role A to D) and record that role again. Every other finished take is kept and replays around you, the later ones too. The card that comes up when a scene is not working offers the same thing.</li>
-          <li>Keys: arrows or WASD move, Space waits, Z undoes (and brings back a take you just cleared or replaced), R retakes, 1 to 4 re-record Role A to D and keep the rest, P goes back a role (and clears that role's take), H holds to the curtain, T watches the tapes, G shows their paths, N asks for a nudge once one is on offer and X hides it, M mutes.</li>
+          <li>Keys: arrows or WASD move, Space waits, Z undoes (and brings back a take you just cleared or replaced), R retakes, 1 to 4 re-record Role A to D and keep the rest, P goes back a role (and clears that role's take), H holds to the curtain, T watches the tapes, G shows their paths, N asks for a nudge once one is on offer and X hides it, M mutes. Opening night plays through by itself: Enter or its Skip button ends it early, the movement keys do not.</li>
           <li>Stuck? After two curtains on a scene that is not working, a nudge is offered; after four, you may skip the scene and come back to it later.</li>
           <li>Touch: swipe on the stage to move, tap it to wait; the buttons under the stage do the rest.</li>
           <li>Each role is an instrument, and a move plays a note of its part.</li>
-          <li>With "Play in tempo" switched on (on the title screen or in Settings) a soft pulse runs, the footlights show it, and four ticks count you in. A move on the pulse gets a fuller note. The goal is the handoff: one role steps on a plate and another goes through its door, or one pushes a crate and another pushes it on, both on the pulse. The card says who was early or late and lets you record that role again. The mark "In time" is for four out of five judged beats on the pulse, with at least half of your moves judged. After a pause, the press you come back with is judged only if it is in time. Off the beat is still a move, and none of this counts for the ribbons.</li>
+          <li>With "Play in tempo" switched on (on the title screen or in Settings) a pulse runs, the footlights show it, and four ticks count you in. It keeps sounding until the curtain, however long you think, a little softer while you do. A move on the pulse gets a fuller note. The goal is the handoff: one role steps on a plate and another goes through its door, or one pushes a crate and another pushes it on, both on the pulse. The card says who was early or late and lets you record that role again. Every press is judged against that pulse, the first one and the one you come back with after a pause too, and only one move on a beat counts. When a step onto a plate or a push of the crate is off the pulse you are told at once, and Undo lets you play it again. The mark "In time" is for four out of five beats on the pulse. Off the beat is still a move, and none of this counts for the ribbons.</li>
         </ul>
-        <button class="btn btn-primary" type="button" data-nav="title">Back to title</button>
+        <div class="credits-actions">
+          <button class="btn btn-primary" type="button" data-nav="title">Back to title</button>
+          <button id="btn-credits-scenes" class="btn" type="button">Scenes</button>
+        </div>
       </div>
     </section>
   </div>

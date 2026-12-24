@@ -20,7 +20,7 @@ import { COLOURS, isDoor, tileAt } from '../core/level.js';
 import { MOVES, NUDGE_AFTER, helpOffer, runSummary } from './model.js';
 import { goalOf, handoffs, missesOf } from './handoff.js';
 import { beatNotes, chordAt, openingNotes } from './score.js';
-import { streakOf, verdict } from './tempo.js';
+import { offNote, streakOf, verdict } from './tempo.js';
 import { DOOR_STYLES, roleStyle } from './theme.js';
 
 export const PHASES = Object.freeze(['idle', 'intro', 'play', 'interlude', 'stuck', 'solved-intro', 'opening', 'result', 'preview']);
@@ -33,6 +33,21 @@ const STEPS = ['U', 'D', 'L', 'R'];
 const LIFTS = ['continue', 'hold', 'tapes'];
 /** "amend0" to "amend3": re-record that role and keep the others. */
 const AMEND = /^amend([0-3])$/;
+
+/** What a touch player reads who taps the stage during the count-in of "Play in tempo". */
+export const TAP_IN_COUNT = 'Counting you in · swipe to come in, or press Wait';
+
+/**
+ * Whether a press skips opening night: Enter (and the Skip button, which sends the same) or
+ * a mouse click on the stage. Whatever plays a beat during a take does nothing here: the
+ * movement keys, Space, the Wait button, and a touch tap or swipe on the stage. Nor do the
+ * other game keys. Undo, Retake and Prev role still lead back into rehearsal.
+ * @param {string} command
+ * @param {string} source 'keyboard', 'touch', 'mouse' or 'pointer'
+ */
+export function skipsOpening(command, source) {
+  return command === 'continue' || (command === 'tap' && source !== 'touch');
+}
 
 /** How long the one "blocked so far" line of a take stays up, and through how many beats (Z01). */
 export const SO_FAR_TOAST_MS = 4500;
@@ -262,8 +277,10 @@ export class PlayFlow {
    * @param {object} options.level parsed level
    * @param {object} options.host receives sync, card, toast, announce, sound, snap, move,
    *   curtain, celebrate, solved, progress, help and exit calls (see play.js), and, if it
-   *   has them, music (the notes of a beat, see score.js), hush, and judge (how the press
-   *   being played sat on the pulse, see tempo.js; null when there is none)
+   *   has them, music (the notes of a beat, see score.js), hush, judge (how the press
+   *   being played sat on the pulse, see tempo.js; null when there is none), counting (true
+   *   while a take is being counted in) and recount (counts the take in again; true when
+   *   it did)
    * @param {{set: Function, clear: Function}} options.clock timers
    * @param {() => boolean} [options.isReduced] reduced motion
    * @param {boolean} [options.isLast] last scene of the game
@@ -338,6 +355,8 @@ export class PlayFlow {
     this.soFarNoted = null;
     // The same for the sentence a screen reader hears (Z04).
     this.soFarHeard = null;
+    // True once the line about a tape moving before the player has been shown in this scene.
+    this.orderNoted = false;
     this.paused = false;
     this.run = null;
     this.cardUp = false;
@@ -577,19 +596,15 @@ export class PlayFlow {
       this.rehearse(command);
       return;
     }
-    // While the solved scene is being shown, every game key skips to the result card, and
-    // on that card the scene is over: no nudge is asked for or hidden, no role re-recorded.
+    // While the solved scene is being shown, and on its result card, the scene is over: no
+    // nudge is asked for or hidden, no role re-recorded.
     if (command === 'nudge' || command === 'hide-nudge' || AMEND.test(command)) {
       // On a scene's first card they only lift the card, like every other game key.
       if (this.phase === 'intro') {
         this.release();
         return;
       }
-      if (this.phase === 'solved-intro' || this.phase === 'opening') {
-        this.skip();
-        return;
-      }
-      if (this.phase === 'result') return;
+      if (['solved-intro', 'opening', 'result'].includes(this.phase)) return;
     }
     if (command === 'nudge') {
       this.nudge();
@@ -618,6 +633,14 @@ export class PlayFlow {
             break;
           }
           this.guarding = false;
+        }
+        if (tap && source === 'touch' && this.host.counting?.()) {
+          // A tap on the stage while the take is being counted in is a player who thinks the
+          // take has to be started, not a wait: no beat is recorded. The Wait button still waits.
+          this.host.toast(TAP_IN_COUNT);
+          this.beatToast = true;
+          this.linger = 0;
+          break;
         }
         if (isMove) this.act(command);
         else if (tap && source === 'touch') this.act('W');
@@ -651,7 +674,9 @@ export class PlayFlow {
       }
       case 'solved-intro':
       case 'opening':
-        this.skip();
+        // Opening night is the payoff, and the player's hands are still on the keys: only
+        // a press that is meant for it skips to the result card.
+        if (skipsOpening(command, source)) this.skip();
         break;
       case 'preview':
         this.skip();
@@ -821,6 +846,8 @@ export class PlayFlow {
       // and has just come back), and those are not thrown away from behind a card.
       if (before.beat === 0 || (this.phase === 'interlude' && this.cardUp)) {
         if (this.phase !== 'play') this.skip();
+        // An empty take has nothing to clear, but in tempo it can be counted in again.
+        else if (this.host.recount?.()) this.host.sound('clapper');
         else this.refuse('');
         return;
       }
@@ -1121,8 +1148,9 @@ export class PlayFlow {
   /**
    * Opening night: the whole final run, every role solid, then the curtain call. The first
    * showing runs at a pace that can be followed (see openingPace), holds the final pose for
-   * a second and then brings up the result card; any key or tap skips straight to the card,
-   * and "Replay" on the card runs it again.
+   * a second and then brings up the result card; Enter, the Skip button or a mouse click on
+   * the stage skips straight to the card (see skipsOpening), and "Replay" on the card runs
+   * it again.
    */
   *openingSequence(again) {
     const session = this.session;
@@ -1256,21 +1284,49 @@ export class PlayFlow {
     return { together: false, line: `${best.misses.map(({ line }) => line).join('. ')}.`, again: { role, letter: roleStyle(role).letter } };
   }
 
-  /** Says how a handoff went on the beat it was taken up. */
+  /**
+   * Says how a handoff went on the beat it was taken up, and before that, at once, when the
+   * live role's own half of one was off the pulse: that can still be undone and played again.
+   */
   noteHandoff(beat) {
     const { session, level } = this;
     if (!this.goal || !this.pulse()) return;
-    const taken = handoffs(level, session.scripts).pairs.filter((pair) => pair.take.beat === beat);
-    if (!taken.length) return;
+    const found = handoffs(level, session.scripts);
+    const taken = found.pairs.filter((pair) => pair.take.beat === beat);
+    if (!taken.length) {
+      this.noteGive(found, beat);
+      return;
+    }
     const misses = taken.map((pair) => missesOf(level, pair, (role) => session.marksOf(role)));
     const clean = misses.findIndex((list) => !list.length);
     if (clean >= 0) {
       const { give, take } = taken[clean];
       this.host.toast(`Handoff together: Role ${roleStyle(give.role).letter} and Role ${roleStyle(take.role).letter}`);
     } else {
-      const [{ role, line }] = misses[0];
-      this.host.toast(`Handoff missed: ${line} · ${role === session.liveRole ? `${this.control('Z', 'Undo')} takes it back` : `re-record Role ${roleStyle(role).letter} to fix it`}`);
+      const [miss] = misses[0];
+      const { role, line } = miss;
+      // Undo takes back the beat just played: only then can the move be played again on the pulse.
+      const again = miss.beat === beat ? `, then ${taken[0].kind === 'crate' ? 'push' : miss.side === 'give' ? 'step' : 'go through'} on the pulse` : '';
+      this.host.toast(`Handoff missed: ${line} · ${role === session.liveRole ? `${this.control('Z', 'Undo')} takes it back${again}` : `re-record Role ${roleStyle(role).letter} to fix it`}`);
     }
+    this.beatToast = true;
+    this.linger = 1;
+  }
+
+  /**
+   * The give side of a handoff, told on its own beat: the live role stepped onto a plate, or
+   * pushed a crate onto one or (where the crate is the goal) at all, and was off the pulse.
+   * Nothing is said once a handoff has been landed, since one is enough.
+   * @param {{holds: object[], pushes: object[]}} found the handoffs of the takes as they stand
+   */
+  noteGive({ holds, pushes }, beat) {
+    const { session } = this;
+    const role = session.liveRole;
+    const mark = session.marksOf(role)[beat];
+    const here = (move) => move.role === role && move.beat === beat;
+    const push = pushes.some(here);
+    if (mark?.mark !== 'off' || !(holds.some(here) || (push && this.goal === 'crate')) || this.landed().length) return;
+    this.host.toast(`${push ? 'Crate push' : 'Plate step'} was ${offNote(mark)}: ${this.control('Z', 'Undo')} takes it back, then ${push ? 'push' : 'step'} on the pulse`);
     this.beatToast = true;
     this.linger = 1;
   }
@@ -1454,7 +1510,8 @@ export class PlayFlow {
    * - while part of the cast is still to come, a replaying role's blocked move is "blocked
    *   so far", said once a take (Y02). That line stays up longer than the others and comes
    *   back when its beat is undone or the take is cleared (Z01).
-   * A tape stopped by an actor or a crate is the point of Act III and gets no line. In a
+   * A tape stopped by an actor or a crate is the point of Act III and gets no line, except
+   * the first time the live role stops it on a tile that it leaves on the same beat. In a
    * tape scene flubs cost nothing (there is no Clean ribbon), so only the shut-door line of
    * W09 is shown there.
    * One line a beat: the first that applies.
@@ -1482,6 +1539,11 @@ export class PlayFlow {
             line = `Role ${letter} blocked so far: ${this.blockerShort(event, before, after)}. A later role may clear the way`;
             long = true;
           }
+        } else if (!this.orderNoted && this.leftBehind(event, before, after)) {
+          // Said once a visit to the scene: after that the player knows the order.
+          this.orderNoted = true;
+          line = `Role ${letter} lost a step: you were still on that tile. A tape moves before you do`;
+          long = true;
         }
       } else if (counts && event.type === 'bump' && event.to && tileAt(this.level, event.to[0], event.to[1]) === '#' && !this.offPlan(beat)) {
         line = `Blocked by a wall: on opening night that will be a flub · ${undo} takes it back`;
@@ -1496,6 +1558,18 @@ export class PlayFlow {
         return;
       }
     }
+  }
+
+  /**
+   * True when a tape was stopped by the live role on a tile that the live role left on the
+   * same beat. Roles move in role order and the tapes come first, so the tile was still
+   * taken when the tape stepped: nothing on stage shows that, so it is said (cold playtest).
+   */
+  leftBehind(event, before, after) {
+    const live = this.session.liveRole;
+    if (event.role >= this.session.locked || !event.to || blockingRole(event, before, after) !== live) return false;
+    const now = after?.actors[live];
+    return Boolean(now) && (now.x !== event.to[0] || now.y !== event.to[1]);
   }
 
   /**

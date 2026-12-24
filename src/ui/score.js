@@ -157,7 +157,7 @@ function neighbour(act, role, beat, beats, midi, steps, ending) {
  * What is heard when a beat is played in rehearsal, where the player sets the time.
  * @param {object} beatInfo
  * @param {{role: number, kind: 'move'|'wait'|'bump'|'flub', action: string, live: boolean,
- *   taped: boolean, timing?: 'in'|'off'|'free'|null, ring?: boolean}[]} beatInfo.voices the
+ *   taped: boolean, timing?: 'in'|'off'|null, ring?: boolean}[]} beatInfo.voices the
  *   roles on stage; `ring` is a role of a handoff that was landed together on this beat
  * @param {boolean} [beatInfo.fast] the beat is run through (Hold): no breaths
  */

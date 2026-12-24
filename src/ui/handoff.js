@@ -7,14 +7,16 @@
  */
 import { isDoor, tileAt } from '../core/level.js';
 import { WAIT, runTake } from '../core/sim.js';
+import { offNote } from './tempo.js';
 import { roleStyle } from './theme.js';
 
 /**
  * @param {object} level
  * @param {string[]} scripts the takes as they stand; a short one waits once it runs out
- * @returns {{holds: {role: number, beat: number}[],
+ * @returns {{holds: {role: number, beat: number}[], pushes: {role: number, beat: number}[],
  *   pairs: {kind: 'door'|'crate', give: {role: number, beat: number}, take: {role: number, beat: number}}[]}}
- *   holds: every move that puts a role or a crate onto a plate; pairs in the order they are taken up
+ *   holds: every move that puts a role or a crate onto a plate; pushes: every push of a crate;
+ *   pairs in the order they are taken up
  */
 export function handoffs(level, scripts) {
   const { states, events } = runTake(level, scripts.map((script) => script.padEnd(level.beats, WAIT)));
@@ -22,6 +24,7 @@ export function handoffs(level, scripts) {
   const plates = level.plates.map(([x, y, colour]) => ({ x, y, colour, by: null }));
   const pushed = [];
   const holds = [];
+  const pushes = [];
   const pairs = [];
   const pair = (kind, give, take) => {
     if (give && give.role !== take.role && Math.max(give.role, take.role) >= taped) pairs.push({ kind, give, take });
@@ -41,6 +44,7 @@ export function handoffs(level, scripts) {
       if (event.type === 'push') {
         pair('crate', pushed[event.crate], move);
         pushed[event.crate] = move;
+        pushes.push(move);
       }
       const plate = plates.find(({ x, y }) => x === event.to[0] && y === event.to[1]);
       if (!plate) continue;
@@ -48,7 +52,7 @@ export function handoffs(level, scripts) {
       holds.push(move);
     }
   });
-  return { holds, pairs };
+  return { holds, pushes, pairs };
 }
 
 /**
@@ -65,8 +69,8 @@ export function goalOf(level) {
  * @param {object} level
  * @param {{kind: string, give: object, take: object}} pair
  * @param {(role: number) => ({mark: string, off: number}|null)[]} marksOf the marks of a role's take
- * @returns {{role: number, line: string}[]} the moves that were not on the pulse, in words; none
- *   when it was landed together
+ * @returns {{role: number, beat: number, side: 'give'|'take', line: string}[]} the moves that
+ *   were not on the pulse, in words; none when it was landed together
  */
 export function missesOf(level, pair, marksOf) {
   return ['give', 'take'].flatMap((side) => {
@@ -74,9 +78,8 @@ export function missesOf(level, pair, marksOf) {
     const played = marksOf(role)[beat] ?? null;
     if (role < level.given.length || played?.mark === 'in') return [];
     const where = pair.kind === 'crate' ? 'with the crate' : side === 'give' ? 'onto the plate' : 'through the door';
-    const how = played?.mark === 'off'
-      ? `was ${Math.round(Math.abs(played.off) / 10) * 10} ms ${played.off < 0 ? 'early' : 'late'} ${where}`
-      : `came after a pause ${where}`;
-    return [{ role, line: `Role ${roleStyle(role).letter} ${how} (beat ${beat + 1})` }];
+    // A move without a mark was played with tempo switched off: every press to the pulse is judged.
+    const how = played?.mark === 'off' ? `${played.twice ? 'made' : 'was'} ${offNote(played)} ${where}` : `was played without the pulse ${where}`;
+    return [{ role, beat, side, line: `Role ${roleStyle(role).letter} ${how} (beat ${beat + 1})` }];
   });
 }

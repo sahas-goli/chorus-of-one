@@ -377,12 +377,19 @@ export function createAudio({ muted = false, music = true, effects = true, allow
         /* as above */
       }
     },
-    /** One tick of the pulse of "Play in tempo", to be heard at `ms`. */
+    /**
+     * One tick of the pulse of "Play in tempo", to be heard at `ms`: a woodblock on every
+     * beat, the heavy one higher, and a soft brush with the light one, so that the pulse is a
+     * figure of two beats. Neither has a part in the harmony.
+     * @param {number} level 1 in full, less while nobody plays (tempo.js)
+     */
     tick(ms, level, strong) {
       if (!running() || isMuted) return;
       const out = on.music ? band : on.effects ? horns : null;
+      const notes = [{ part: 'tick', voice: 'tick', midi: 12 * 7 + tonicOf(act) + (strong ? 0 : -5), at: 0, len: 0.2, vel: level * (strong ? 1 : 0.7) }];
+      if (!strong) notes.push({ part: 'swish', voice: 'swish', midi: 60, at: 0, len: 0.16, vel: level });
       try {
-        out?.play([{ part: 'tick', voice: 'tick', midi: 12 * 7 + tonicOf(act) + (strong ? 0 : -5), at: 0, len: 0.2, vel: level * (strong ? 1 : 0.7) }], heardAt(ms));
+        out?.play(notes, heardAt(ms));
       } catch {
         /* as above */
       }

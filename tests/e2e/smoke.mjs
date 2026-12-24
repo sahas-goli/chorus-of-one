@@ -970,8 +970,17 @@ async function main() {
     await waitPhase(page, 'opening');
     await page.waitForTimeout(350);
     await shot(page, 'opening-night');
-    await page.keyboard.press('ArrowLeft');
-    assert.equal((await state(page)).phase, 'result', 'F21: any key skips opening night straight to the card');
+    // Cold playtest: a stray movement key must not lose the payoff. Enter and the Skip button skip.
+    for (const key of ['ArrowLeft', 'Space', 'd']) await page.keyboard.press(key);
+    assert.equal((await state(page)).phase, 'opening', 'a stray movement key does not skip opening night');
+    assert.ok(await reachable(page, '#btn-skip'), 'opening night has a Skip button in reach');
+    await page.keyboard.press('Enter');
+    assert.equal((await state(page)).phase, 'result', 'F21: Enter skips opening night straight to the card');
+    assert.ok(await page.isHidden('#btn-skip'), 'the Skip button goes with opening night');
+    await page.click('.card-result [data-act="replay"]');
+    await waitPhase(page, 'opening');
+    await page.click('#btn-skip');
+    assert.equal((await state(page)).phase, 'result', 'and so does the Skip button');
 
     /* ---------------- crates and doors ---------------- */
     await load(page, props);
@@ -1093,6 +1102,12 @@ async function main() {
     await shot(page, 'finale');
     await page.waitForFunction(() => window.__chorus.finale().done, null, { timeout: 15000 });
     assert.match(await page.locator('#btn-finale').textContent(), /Credits/);
+    // Cold playtest: the ending leads to the scenes and the title as well, by keyboard too.
+    for (const id of ['btn-finale', 'btn-finale-scenes', 'btn-finale-title']) assert.ok(await reachable(page, `#${id}`), `${id} is in reach after the bows`);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'btn-finale', 'the focus stays on the first button');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'btn-finale-scenes');
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#screen-credits:not([hidden])');
     assert.ok(await page.isVisible('#finale-line'), 'the credits follow the finale');
@@ -1608,6 +1623,11 @@ async function main() {
       const checked = (selector) => music.getAttribute(selector, 'aria-checked');
       assert.equal(await checked('#btn-tempo'), 'false', 'tempo is off until it is asked for');
       assert.ok(await reachable(music, '#btn-tempo'), `the tempo switch can be pressed at ${size}`);
+      // Cold playtest: it is a button of the menu, right under Play and no narrower than it.
+      const [playBox, tempoBox, scenesBox] = await Promise.all(['#btn-play', '#btn-tempo', '#btn-scenes'].map((sel) => music.locator(sel).boundingBox()));
+      assert.ok(await music.evaluate(() => document.getElementById('btn-tempo').matches('.title-menu > .btn')), 'the tempo switch is a menu button');
+      assert.ok(tempoBox.y >= playBox.y + playBox.height && tempoBox.y + tempoBox.height <= scenesBox.y, `it stands between Play and the other buttons at ${size}`);
+      assert.ok(tempoBox.width >= playBox.width - 1 && tempoBox.height >= 44, `and is a full-size button at ${size}`);
       await music.focus('#btn-tempo');
       await music.keyboard.press('Space');
       assert.equal(await checked('#btn-tempo'), 'true');

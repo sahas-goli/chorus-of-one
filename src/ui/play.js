@@ -216,6 +216,7 @@ export class PlayScreen {
   leave() {
     if (this.flow) this.flow.stop();
     this.flow = null;
+    $('btn-skip').hidden = true;
     this.syncPulse();
     this.audio.hush();
     this.setPaused(false);
@@ -300,12 +301,31 @@ export class PlayScreen {
     this.audio.hush();
   }
 
+  /** True while the take in hand is still being counted in, at the press being handled (tempo.js). */
+  counting() {
+    return this.pulse.countIn(this.pressAt) !== null;
+  }
+
+  /**
+   * Counts the take in again from the top, by stopping the pulse and letting syncPulse start
+   * it the way it always does. True when there was a pulse to start again.
+   */
+  recount() {
+    if (!this.pulse.running) return false;
+    this.pulse.stop();
+    this.audio.cancelTicks(performance.now());
+    this.syncPulse();
+    return this.pulse.running;
+  }
+
   /** How the press being played sat on the pulse, or null when none is running (tempo.js). */
   judge() {
+    const quiet = this.pulse.level(this.pressAt) < 1;
     const timing = this.pulse.press(this.pressAt);
-    if (timing) {
-      // The pulse has leaned towards this press, or begins again from it: so do the ticks to come.
-      this.audio.cancelTicks(timing.mark === 'free' ? this.pressAt : this.pressAt + this.pulse.period / 2);
+    if (timing && quiet) {
+      // The pulse had stepped back while nobody played. Its grid stays where it is; the ticks
+      // that were handed over softly are taken back and come again in full.
+      this.audio.cancelTicks(this.pressAt + this.pulse.period / 2);
       this.tickedAt = this.pressAt;
     }
     if (timing?.mark === 'in') this.flareAt = performance.now();
@@ -698,6 +718,8 @@ export class PlayScreen {
     const help = this.flow.hud().help;
     const nudge = help.nudges[help.nudges.length - 1] ?? '';
     const calm = this.flow.mode !== 'opening';
+    // Opening night is skipped by its own button (or Enter), never by a key that plays a beat.
+    $('btn-skip').hidden = !['solved-intro', 'opening'].includes(this.flow.phase);
     // A nudge the player asked for stays on screen and takes the hint's place.
     const nudgeLine = $('nudge-line');
     const showNudge = Boolean(nudge) && calm;
@@ -794,8 +816,8 @@ export class PlayScreen {
     $('btn-tapes').setAttribute('aria-pressed', String(hud.preview));
     $('btn-paths').setAttribute('aria-pressed', String(this.showPaths));
     this.canvas.setAttribute('aria-label', `The stage: ${level.width} by ${level.height} tiles. ${flow.session.state.actors.length} of ${level.roles} roles on stage. ${hud.marksCovered} of ${level.marks.length} marks covered.`);
-    const last = hud.timing[hud.role]?.at(-1)?.mark;
-    this.tempoText = hud.streak ? `In time <b>${hud.streak}</b>` : last === 'off' ? 'Off the beat' : 'Move on the pulse';
+    const last = hud.timing[hud.role]?.at(-1);
+    this.tempoText = hud.streak ? `In time <b>${hud.streak}</b>` : last?.twice ? 'One move a beat' : last?.mark === 'off' ? 'Off the beat' : 'Move on the pulse';
     this.syncPulse();
     this.syncHints();
     this.dirty = true;
@@ -821,7 +843,11 @@ export class PlayScreen {
     }
   }
 
-  /** The pulse is seen in the footlights and heard as a tick, both on the clock of the player's presses. */
+  /**
+   * The pulse is seen in the footlights and heard as a tick, both on the clock of the player's
+   * presses. The ticks are the grid that presses are judged against (tempo.js), and they go on
+   * until the curtain: softer while nobody plays, never silent.
+   */
   framePulse() {
     this.syncPulse();
     const { pulse } = this;
@@ -831,11 +857,9 @@ export class PlayScreen {
     if (count.hidden === pulse.running) count.hidden = !pulse.running;
     const level = pulse.level(now);
     if (pulse.running) {
-      const next = pulse.next(now);
       for (let due = pulse.next(Math.max(now, this.tickedAt + pulse.period / 2)); due < now + TICKS_AHEAD; due = pulse.next(due + pulse.period / 2)) {
         this.tickedAt = due;
-        const beat = this.session.beat + Math.round((due - next) / pulse.period);
-        if (pulse.level(due) > 0) this.audio.tick(due, pulse.level(due), (this.level.beats - 1 - beat) % 2 === 0);
+        this.audio.tick(due, pulse.level(due), pulse.strong(due));
       }
       const counted = pulse.countIn(now);
       const text = counted === null ? this.tempoText : `Count in${counted ? ` <b>${counted}</b>` : ''}`;
@@ -845,8 +869,8 @@ export class PlayScreen {
       }
     }
     const flare = tempo ? Math.max(0, 1 - (now - this.flareAt) / FLARE_MS) : 0;
-    // While nobody plays the lights keep a faint beat, so that the way back in is there to see.
-    const glow = Math.max(pulse.glow(now) * (0.25 + 0.35 * level), flare) * (this.reduced ? 0.5 : 1);
+    // While nobody plays the lights step back with the tick, so that the way back in is there to see.
+    const glow = Math.max(pulse.glow(now) * (0.6 * level), flare) * (this.reduced ? 0.5 : 1);
     const lights = $('pulse');
     const opacity = glow.toFixed(2);
     if (lights.style.opacity !== opacity) lights.style.opacity = opacity;

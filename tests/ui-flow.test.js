@@ -835,12 +835,15 @@ describe('opening night and the result', () => {
     clock.advance(2000);
     assert.equal(host.sounds.filter((name) => name === 'ribbon').length, 2);
 
-    // "Replay" runs it again at leisure; any key skips straight to the card.
+    // "Replay" runs it again at leisure; a stray arrow key is not played, Enter skips
+    // straight to the card.
     flow.cardAction('replay');
     assert.equal(flow.phase, 'solved-intro');
     clock.advance(3200);
     assert.equal(flow.phase, 'opening', 'the leisurely replay is still running');
     flow.command('R');
+    assert.equal(flow.phase, 'opening');
+    flow.command('continue');
     assert.equal(flow.phase, 'result');
     for (const action of ['next', 'again', 'scenes']) flow.cardAction(action);
     assert.deepEqual(host.exits, ['next', 'again', 'scenes']);
@@ -868,7 +871,7 @@ describe('opening night and the result', () => {
     assert.equal(calm.flow.phase, 'result');
   });
 
-  test('R02: the longest scenes reach the card in under about eight seconds, and any key skips', () => {
+  test('R02: the longest scenes reach the card in under about eight seconds, and Enter or a click skips', () => {
     const long = parseLevel({ id: 'long', beats: 16, par: 2, map: ['#####', '#1.x#', '#####'] });
     const { flow, clock } = setup(long);
     play(flow, ['continue', 'R', 'R', 'hold']);
@@ -878,11 +881,13 @@ describe('opening night and the result', () => {
     assert.equal(flow.phase, 'opening', 'still playing after six seconds');
     clock.advance(1500);
     assert.equal(flow.phase, 'result', `result within 7.5 s of the last beat (from ${mark})`);
-    for (const command of ['W', 'undo-not', 'hold', 'tapes', 'continue', 'tap']) {
+    // Only a press that is meant for it skips; what plays a beat in a take does nothing
+    // (cold playtest: a stray arrow lost the payoff). tests/small-fixes.test.js has the rest.
+    for (const [command, source, skips] of [['W', 'keyboard', false], ['hold', 'keyboard', false], ['tapes', 'keyboard', false], ['tap', 'touch', false], ['continue', 'keyboard', true], ['continue', 'pointer', true], ['tap', 'mouse', true]]) {
       const again = setup(SOLO);
       play(again.flow, ['continue', 'R', 'R', 'W', 'W']);
-      again.flow.command(command, 'touch');
-      assert.equal(again.flow.phase, 'result', command);
+      again.flow.command(command, source);
+      assert.equal(again.flow.phase, skips ? 'result' : 'solved-intro', `${command} by ${source}`);
     }
   });
 

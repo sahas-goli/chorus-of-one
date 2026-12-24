@@ -38,10 +38,19 @@ export function defaultSave() {
 const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 const count = (value) => (Number.isInteger(value) && value > 0 ? Math.min(value, 999) : 0);
 
-/** How a take sat on the pulse, one mark or null for each action; none at all if the list does not fit. */
+/**
+ * How a take sat on the pulse, one mark or null for each action; none at all if the list does
+ * not fit. A mark 'free' of an older save (a press after a pause, which was not judged) reads
+ * as no mark.
+ */
+function readMark(m) {
+  if (!['in', 'off'].includes(m?.mark) || !Number.isFinite(m.off)) return null;
+  return m.mark === 'off' && m.twice === true ? { mark: 'off', off: m.off, twice: true } : { mark: m.mark, off: m.off };
+}
+
 function readMarks(raw, script) {
   if (!Array.isArray(raw) || raw.length !== script.length) return Array(script.length).fill(null);
-  return raw.map((m) => (['in', 'off', 'free'].includes(m?.mark) && Number.isFinite(m.off) ? { mark: m.mark, off: m.off } : null));
+  return raw.map(readMark);
 }
 
 function readProgress(raw) {

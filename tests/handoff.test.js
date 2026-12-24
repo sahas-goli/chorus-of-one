@@ -102,7 +102,7 @@ function duet({ tempo = true, id = 'a1s2' } = {}) {
   host.card = (kind, info) => { if (kind) host.cards.push({ kind, info }); };
   host.solved = (ribbons) => host.solves.push(ribbons);
   host.music = (notes, replay) => host.music$.push({ notes, replay });
-  if (tempo) host.judge = () => ({ mark: host.mark, off: host.off });
+  if (tempo) host.judge = () => (host.mark === 'none' ? null : { mark: host.mark, off: host.off });
   const flow = new PlayFlow({ level, host, clock, pulse: () => (tempo ? 600 : null) });
   flow.start();
   /** Plays a script; `marks` is how each beat sat on the pulse, `-160` for 160 ms early. */
@@ -165,11 +165,11 @@ describe('a handoff in tempo', () => {
     assert.equal(result().tempo.inTime, 10);
   });
 
-  test('after a pause it is said to be a pause', () => {
+  test('a move with no mark was played without the pulse, and is said to be', () => {
     const { play, result } = duet();
-    play('WRWLL', ['in', 'free']);
+    play('WRWLL', ['in', 'none']);
     play('WRRRR', ['in', 'in', -140]);
-    assert.equal(result().handoff.line, 'Role A came after a pause onto the plate (beat 2). Role B was 140 ms early through the door (beat 3).');
+    assert.equal(result().handoff.line, 'Role A was played without the pulse onto the plate (beat 2). Role B was 140 ms early through the door (beat 3).');
   });
 
   test('a tape keeps time by itself: only the live role is asked', () => {

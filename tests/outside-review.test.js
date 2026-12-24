@@ -152,17 +152,19 @@ describe('B2: N, X and the role numbers on opening night and on the result card'
   };
 
   for (const key of ['nudge', 'hide-nudge', 'amend0', 'amend1', 'amend3']) {
-    test(`${key} skips the opening-night sequence, like every other game key`, () => {
+    // Since the cold playtest only Enter, the Skip button and a mouse click skip opening
+    // night; these keys did so before and now do nothing there.
+    test(`${key} does nothing during the opening-night sequence`, () => {
       const early = solved();
       assert.equal(early.flow.phase, 'solved-intro');
       early.flow.command(key);
-      assert.equal(early.flow.phase, 'result', 'from the curtain before the replay');
+      assert.equal(early.flow.phase, 'solved-intro', 'at the curtain before the replay');
       const late = solved();
       for (let i = 0; i < 5000 && late.flow.phase !== 'opening'; i += 1) late.clock.advance(1);
       assert.equal(late.flow.phase, 'opening');
       late.flow.command(key);
-      assert.equal(late.flow.phase, 'result', 'from the replay itself');
-      assert.equal(late.host.cardKind, 'result');
+      assert.equal(late.flow.phase, 'opening', 'in the replay itself');
+      assert.equal(late.host.cardKind, null);
       assert.deepEqual(late.host.helped, [], 'nothing about nudges is written back');
       assert.equal(late.flow.session.status, 'solved', 'no take was touched');
     });

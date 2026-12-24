@@ -8,7 +8,8 @@ const started = (at = 1000, period = 600) => {
   pulse.start(at, period);
   return pulse;
 };
-const marks = (text) => [...text].map((c) => ({ i: { mark: 'in' }, o: { mark: 'off' }, f: { mark: 'free' } })[c] ?? null);
+// 'f' is a beat without a mark: played with tempo switched off, or filled in by Hold.
+const marks = (text) => [...text].map((c) => ({ i: { mark: 'in' }, o: { mark: 'off' } })[c] ?? null);
 
 describe('the pulse', () => {
   test('nothing is judged while no pulse runs', () => {
@@ -26,7 +27,7 @@ describe('the pulse', () => {
   test('the window is 120 ms either side at 100 beats a minute and grows with the beat', () => {
     assert.equal(windowFor(600), 120);
     assert.equal(windowFor(500), 100);
-    for (const [late, mark] of [[0, 'in'], [115, 'in'], [-115, 'in'], [125, 'free'], [-125, 'free']]) {
+    for (const [late, mark] of [[0, 'in'], [115, 'in'], [-115, 'in'], [125, 'off'], [-125, 'off']]) {
       assert.equal(started().press(1600 + late).mark, mark, `${late} ms`);
     }
   });
@@ -52,28 +53,25 @@ describe('the pulse', () => {
     assert.ok(got.filter((m) => m === 'off').length > 30);
   });
 
-  test('thinking is free: after a pause a press off the pulse starts it again from there', () => {
+  test('thinking does not stop the pulse: after a pause a press is judged against the same grid', () => {
     const pulse = started();
     pulse.press(1600);
-    assert.deepEqual(pulse.press(9850), { mark: 'free', off: 0 });
-    assert.equal(pulse.press(10450).mark, 'in', 'the next beat is counted from the way back in');
-    pulse.press(11050);
-    assert.equal(pulse.press(11050 + 600 * 5).mark, 'in', 'coming back on the pulse counts');
+    assert.deepEqual(pulse.press(9850), { mark: 'off', off: -150 });
+    assert.equal(pulse.press(10600).mark, 'in', 'the grid is where it was');
+    assert.equal(pulse.press(10600 + 600 * 5).mark, 'in', 'coming back on the pulse counts');
   });
 
-  test('every second tick is still in time, and three beats of rest are a pause', () => {
+  test('every second tick is still in time, and a rest changes nothing', () => {
     const pulse = started();
     pulse.press(1600);
     assert.equal(pulse.press(2800).mark, 'in');
-    assert.equal(pulse.press(2800 + 900).mark, 'off', 'one and a half beats later is not a pause');
-    assert.equal(pulse.press(3700 + 1800).mark, 'free', 'three beats later is');
+    assert.equal(pulse.press(2800 + 900).mark, 'off', 'one and a half beats later');
+    assert.equal(pulse.press(3700 + 1800).mark, 'off', 'and three beats after that, still between two ticks');
   });
 
-  test('a steady lag wears off, because the pulse leans towards the player', () => {
+  test('the pulse does not lean towards the player: a steady lag stays what it is', () => {
     const pulse = started();
-    let off = 0;
-    for (let i = 1; i <= 20; i += 1) off = pulse.press(1000 + i * 600 + 90).off;
-    assert.ok(off < 10, `${off} ms left of 90`);
+    for (let i = 1; i <= 20; i += 1) assert.deepEqual(pulse.press(1000 + i * 600 + 90), { mark: 'in', off: 90 });
   });
 
   test('ticks: the next one, how loud and how bright', () => {
@@ -82,8 +80,9 @@ describe('the pulse', () => {
     assert.equal(pulse.next(1599), 1600);
     assert.equal(pulse.next(1601), 2200);
     assert.equal(pulse.level(1000 + 600 * 4), 1, 'full for four beats without a press');
-    assert.equal(pulse.level(1000 + 600 * 6), 0.5);
-    assert.equal(pulse.level(1000 + 600 * 8), 0, 'silent after eight');
+    assert.equal(pulse.level(1000 + 600 * 6), 0.75);
+    assert.equal(pulse.level(1000 + 600 * 8), 0.5, 'half after eight');
+    assert.equal(pulse.level(1000 + 600 * 800), 0.5, 'and never less');
     pulse.press(6400);
     assert.equal(pulse.level(6400), 1, 'and back with the next press');
     assert.equal(pulse.glow(6400), 1);
@@ -93,7 +92,7 @@ describe('the pulse', () => {
 });
 
 describe('judging a performance', () => {
-  test('the running count: back to the last beat that was off, across pauses', () => {
+  test('the running count: back to the last beat that was off, across beats without a mark', () => {
     assert.equal(streakOf([]), 0);
     assert.equal(streakOf(marks('iii')), 3);
     assert.equal(streakOf(marks('ioifi')), 2);
@@ -101,13 +100,13 @@ describe('judging a performance', () => {
     assert.equal(streakOf(marks('ii-')), 2, 'a beat that Hold filled in is not judged');
   });
 
-  test('four of five judged beats earn the mark; pauses are left out', () => {
+  test('four of five judged beats earn the mark; beats without a mark are left out', () => {
     assert.deepEqual(verdict(marks('iiiio'), 'RRRRR'), { inTime: 4, judged: 5, short: 0, earned: true });
     assert.equal(verdict(marks('iiioo'), 'RRRRR').earned, false);
     assert.deepEqual(verdict(marks('fiiffi'), 'RRRRRR'), { inTime: 3, judged: 3, short: 0, earned: true });
   });
 
-  test('a scene played with a pause before nearly every beat has no tempo to judge', () => {
+  test('a scene played with tempo off for nearly every beat has no tempo to judge', () => {
     assert.deepEqual(verdict(marks('fffffi'), 'RRRRRR'), { inTime: 1, judged: 1, short: 2, earned: false });
     assert.equal(verdict(marks('ffff'), 'RRRR'), null);
     assert.equal(verdict(marks('----'), 'RRRR'), null);

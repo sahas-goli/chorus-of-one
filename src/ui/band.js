@@ -92,9 +92,12 @@ const STRUCK = {
   harp: (freq, rate) => struckWave(freq, rate, string(0.4, 1.5, 0.38), 1.3),
   celesta: (freq, rate) => struckWave(freq, rate, [[1, 1, 0.34], [2, 0.16, 0.16], [4, 0.1, 0.07]], 1.5),
   brush: (freq, rate) => brushWave(rate),
-  // The pulse of "Play in tempo": a small woodblock.
+  // The pulse of "Play in tempo": a small woodblock, and a brush that answers it on the light beat.
   tick: (freq, rate) => struckWave(freq, rate, [[1, 1, 0.018], [2.7, 0.25, 0.008]], 0.12),
+  swish: (freq, rate) => brushWave(rate),
 };
+/** The instruments of the pulse. They have no part in the harmony, and only `cancel` stops them. */
+const PULSE = ['tick', 'swish'];
 /** The blown instruments: harmonics, attack and release in seconds, brightness as harmonics let through. */
 const BLOWN = {
   clarinet: { harmonics: [1, 0.05, 0.46, 0.05, 0.2, 0.05, 0.08, 0.03, 0.03], attack: 0.028, release: 0.09, open: 7, hold: 0.7, vibrato: 6 },
@@ -106,7 +109,7 @@ const BLOWN = {
 const MIX = {
   clarinet: [0.25, -0.18, 0.3], pluck: [0.42, 0.1, 0.14], celesta: [0.16, 0.34, 0.4], horn: [0.21, -0.34, 0.4],
   pit: [0.066, 0, 0.5], harp: [0.17, 0.22, 0.35], brush: [0.1, 0.05, 0.25], brass: [0.17, 0, 0.35],
-  tick: [0.12, 0, 0.15],
+  tick: [0.36, 0, 0.15], swish: [0.11, 0.05, 0.25],
 };
 /** With this many notes at once soft extras are left out: never a role's own note. */
 const MOST = 32;
@@ -310,7 +313,7 @@ export function createBand(ctx, { dry, wet }) {
         const turn = Math.max(now, start + Math.min(0, ...notes.map((note) => note.at)));
         for (const held of sounding) {
           const { part, midi, bend } = held.note;
-          if (part !== 'brush' && part !== 'tick' && (bend || !chord.includes(midi % 12))) release(held, turn, CLEAR);
+          if (part !== 'brush' && !PULSE.includes(part) && (bend || !chord.includes(midi % 12))) release(held, turn, CLEAR);
         }
       }
       for (const note of notes) {
@@ -326,12 +329,13 @@ export function createBand(ctx, { dry, wet }) {
     },
     /** Everybody stops, softly: `fall` is a time constant in seconds. The pulse has its own `cancel`. */
     hush(fall = 0.03) {
-      for (const held of sounding) if (held.note.part !== 'tick') release(held, ctx.currentTime, fall);
+      for (const held of sounding) if (!PULSE.includes(held.note.part)) release(held, ctx.currentTime, fall);
       voices.clear();
     },
-    /** Takes back the notes of an instrument that would begin after `t`. */
+    /** Takes back the notes of an instrument that would begin after `t`; 'tick' stands for the whole pulse. */
     cancel(part, t) {
-      for (const held of sounding) if (held.note.part === part && held.t > t) release(held, t);
+      const parts = part === 'tick' ? PULSE : [part];
+      for (const held of sounding) if (parts.includes(held.note.part) && held.t > t) release(held, t);
     },
   };
 }

@@ -215,11 +215,11 @@ function boot({ defs, levels }) {
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'nearest' });
     } else if (name === 'finale') {
-      Object.assign(finale, { startedAt: null, applauded: false, done: false, drawn: false });
+      Object.assign(finale, { startedAt: null, applauded: false, drawn: false });
+      setFinaleDone(false);
       const line = finaleLine(progressSummary(save, levels));
       $('finale-ribbons').textContent = line;
       $('finale-text').classList.remove('shown');
-      $('btn-finale').textContent = 'Skip';
       $('btn-finale').focus({ preventScroll: true });
       announce(`Curtain call. The whole company takes a bow. ${line}`);
     } else if (name === 'credits') {
@@ -304,6 +304,7 @@ function boot({ defs, levels }) {
     show('play', { index: Number(card.dataset.index), act: true });
   });
 
+  // A switch, dressed as a menu button: the second way to play, right under the first.
   $('btn-tempo').innerHTML = `${ICONS.note}<span>Play in tempo: <b id="tempo-state">off</b></span>`;
   $('btn-tempo').addEventListener('click', () => {
     setTempo(!save.settings.tempo);
@@ -335,12 +336,24 @@ function boot({ defs, levels }) {
     });
   }
 
-  // The curtain call is skippable at any moment: its one button, Enter or Escape.
+  // The curtain call is skippable at any moment: its first button, Enter or Escape. Once the
+  // bows are taken the ways on to the scenes and the title stand beside it.
   const endFinale = () => {
     audio.play('ui');
     show('credits', { finale: true });
   };
   $('btn-finale').addEventListener('click', endFinale);
+  for (const [id, where] of [['btn-finale-scenes', 'select'], ['btn-finale-title', 'title'], ['btn-credits-scenes', 'select']]) {
+    $(id).addEventListener('click', () => {
+      audio.play('ui');
+      show(where);
+    });
+  }
+  const setFinaleDone = (done) => {
+    finale.done = done;
+    $('btn-finale').textContent = done ? 'Credits' : 'Skip';
+    for (const id of ['btn-finale-scenes', 'btn-finale-title']) $(id).hidden = !done;
+  };
 
   /* ---------------------------------------------------------- dialogs */
   const settingsDialog = $('dlg-settings');
@@ -503,10 +516,7 @@ function boot({ defs, levels }) {
         // The curtain call has music of its own; the fanfare stands in for it.
         if (!save.settings.music) audio.play('fanfare');
       }
-      if (moment.done && !finale.done) {
-        finale.done = true;
-        $('btn-finale').textContent = 'Credits';
-      }
+      if (moment.done && !finale.done) setFinaleDone(true);
     }
   }
   requestAnimationFrame(frame);

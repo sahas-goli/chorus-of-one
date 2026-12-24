@@ -244,11 +244,12 @@ body[data-screen="select"] .mute-btn, body[data-screen="credits"] .mute-btn { po
   margin-top: clamp(4px, 1.5vh, 16px);
 }
 .title-menu .btn-big { grid-column: 1 / -1; justify-self: center; }
-/* "Play in tempo", under the menu. */
+/* "Play in tempo": a switch in the menu, right under Play, as the second way to play. It is
+   lit while it is on. The line under the menu says what it is where there is room. */
+.title-menu .btn-tempo { grid-column: 1 / -1; justify-self: center; min-width: 13.5em; border-color: var(--gold); color: var(--gold-bright); }
+.btn-tempo .icon { width: 1.15em; height: 1.15em; flex: none; }
+.btn-tempo[aria-checked="true"] { border-color: #fff0c2; background: linear-gradient(#6d4d12, #4a330b); color: #fff6dc; }
 .title-tempo { color: var(--cream); font-size: 0.9rem; line-height: 1.25; text-shadow: 0 1px 2px #000, 0 2px 10px #000; }
-.title-tempo .link-btn { display: inline-flex; align-items: center; gap: 0.35em; min-height: 44px; padding: 0.2em 0.3em; color: var(--gold-bright); font-size: 1rem; text-shadow: inherit; }
-.title-tempo .link-btn:hover { color: var(--cream); }
-.title-tempo .icon { width: 1.1em; height: 1.1em; }
 /* The line under the menu that leads straight to Act III. */
 .title-jump {
   max-width: 34em;
@@ -264,11 +265,11 @@ body[data-screen="select"] .mute-btn, body[data-screen="credits"] .mute-btn { po
    one row and the toy theatre under it keeps its height. */
 @media (max-width: 639px), (max-height: 700px) {
   .title-jump { font-size: 0.86rem; }
-  .title-jump .jump-more, .title-tempo .tempo-more { display: none; }
+  .title-jump .jump-more, .title-tempo { display: none; }
   .title-jump .link-btn { padding-inline: 0.15em; }
 }
 .page-note { font-size: 0.84rem; }
-.title-menu .btn:not(.btn-big) { background: rgba(28, 15, 20, 0.9); }
+.title-menu .btn:not(.btn-big, .btn-tempo[aria-checked="true"]) { background: rgba(28, 15, 20, 0.9); }
 
 /* ------------------------------------------------------------ page chrome */
 
@@ -383,6 +384,8 @@ canvas.thumb { width: 100%; height: 64px; }
 }
 .card-title { font: 600 1rem/1.2 var(--serif); overflow-wrap: anywhere; }
 .card-ribbons { display: flex; gap: 4px; margin-top: 4px; }
+/* The "In time" note stands on the same line as the handoff rings beside it. */
+.card-ribbons > .icon { align-self: center; width: 20px; height: 20px; color: var(--gold-bright); }
 .card-ribbons .rosette { width: 22px; height: 29px; }
 
 /* --------------------------------------------------------------- rosettes */
@@ -440,15 +443,20 @@ canvas.thumb { width: 100%; height: 64px; }
   text-shadow: 0 1px 8px #000, 0 0 2px #000;
   text-wrap: balance;
 }
-.finale-btn {
+/* Skip, and once the bows are taken: Credits, Scenes and Title. */
+.finale-actions {
   position: absolute;
   left: 50%;
   bottom: max(12px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  min-width: 9em;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.7);
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 16px);
 }
-.finale-btn:active { transform: translateX(-50%) translateY(1px); }
+.finale-btn { box-shadow: 0 6px 22px rgba(0, 0, 0, 0.7); }
+.finale-btn.btn-primary { min-width: 9em; }
 
 /* ---------------------------------------------------------------- credits */
 
@@ -472,7 +480,7 @@ canvas.thumb { width: 100%; height: 64px; }
 .credit-list dt { color: var(--gold); font-weight: 700; }
 .howto { display: grid; gap: 8px; padding-left: 1.2em; list-style: disc; color: var(--cream); }
 .howto li::marker { color: var(--gold); }
-.credits-body .btn { justify-self: start; margin-top: 8px; }
+.credits-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 
 /* ------------------------------------------------------------------- play */
 
@@ -587,6 +595,29 @@ canvas.thumb { width: 100%; height: 64px; }
   cursor: pointer;
 }
 .stage-overlay.wide .card-take { width: min(92vw, 400px); }
+
+/* Opening night plays by itself; this is the one control on the stage that ends it early. */
+.skip-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 4px 16px;
+  border: 1.5px solid #7c5d38;
+  border-radius: 999px;
+  background: rgba(20, 10, 14, 0.82);
+  color: var(--cream);
+  font-size: 0.86rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.skip-btn:hover { border-color: var(--gold); color: var(--gold-bright); }
+@media (pointer: coarse) {
+  .skip-btn kbd { display: none; }
+}
 
 .toast {
   position: absolute;
@@ -1364,8 +1395,8 @@ canvas.thumb { width: 100%; height: 64px; }
   .finale-text { inset: 44px 0 auto; gap: 0; }
   .finale-heading { font-size: clamp(1.6rem, 11vh, 2.6rem); }
   .finale-ribbons { font-size: 0.88rem; }
-  .finale-btn { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; min-height: 44px; }
-  .finale-btn:active { transform: translateY(1px); }
+  .finale-actions { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; }
+  .finale-btn { min-height: 44px; }
   .tape-tools { gap: 4px; }
   .chip-btn { min-height: 44px; width: 46px; padding: 0; justify-content: center; }
   .chip-btn .icon { width: 20px; height: 20px; }

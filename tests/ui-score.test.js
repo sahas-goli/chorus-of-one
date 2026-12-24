@@ -139,7 +139,7 @@ describe('a beat of rehearsal', () => {
     assert.notEqual(inTime[1].midi, inTime[0].midi);
     assert.ok(chordAt(1, 2, 8).triad.includes(pc(inTime[1].midi)));
     assert.ok(off.vel < plain.vel && off.len < plain.len);
-    assert.deepEqual(beatNotes({ ...base, voices: [voice(0, { timing: 'free' })] }), [plain], 'after a pause it is simply a note');
+    assert.deepEqual(beatNotes({ ...base, voices: [voice(0, { timing: null })] }), [plain], 'without a mark it is simply a note');
   });
 });
 
@@ -338,7 +338,7 @@ describe('the phase machine and the band', () => {
     assert.ok(night.length >= 4);
     for (let i = 2; i < night.length; i += 1) assert.equal(night[i].at - night[i - 1].at, 380);
     const before = host.hushed;
-    flow.command('R');
+    flow.command('continue');
     assert.equal(flow.phase, 'result');
     assert.ok(host.hushed > before);
   });
