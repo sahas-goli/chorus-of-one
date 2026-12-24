@@ -48,7 +48,7 @@ The first scene of each act is open from the start; inside an act, a scene opens
 - Ribbons: Clean (nobody is blocked on opening night) or Improv for every scene, and Brisk (at or under par) in the 16 scenes where a par is set. 40 ribbons in all. A scene's par is shown once you have solved it.
 - If a scene won't come right, the game offers a nudge after two failed curtains, a stronger one after that, and a way to skip the scene after four.
 - A curtain call when the last scene is solved.
-- All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.
+- All graphics are drawn in code and all sound is synthesized in the browser. The game loads no image, audio or font files and makes no network requests. `docs/cover.jpg`, the picture that shows when the link is shared, was painted by an image model (Codex, OpenAI) from the game's own characters; it is not part of the game.
 
 ## The music
 With music on, each role is an instrument: the Lead a clarinet, the Rival a plucked bass, the Fool a celesta, the Queen a horn. A move plays a note of that role's part. In a scene without tapes the first take is one instrument alone; every finished take joins the ones after it, and opening night plays the whole band at a steady pace.
