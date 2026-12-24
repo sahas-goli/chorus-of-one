@@ -164,6 +164,12 @@ async function record(workDir) {
       parts.push([name, from, Date.now() / 1000, click]);
       await noCaption(page);
     };
+    /** The game starts with tempo on; a shot asks for what it shows. */
+    const tempo = async (on) => {
+      const button = page.locator('#btn-tempo');
+      if ((await button.getAttribute('aria-checked')) !== String(on)) await button.evaluate((el) => el.click());
+      assert.equal(await button.getAttribute('aria-checked'), String(on), 'the tempo switch is where the shot wants it');
+    };
     const open = (def) => async () => {
       await page.evaluate((id) => window.__chorus.loadScene(id, { fresh: true }), def.id);
       await waitPhase('intro');
@@ -184,7 +190,10 @@ async function record(workDir) {
       await pause(4300);
     });
 
-    await shot('takes', open(duet), async () => {
+    await shot('takes', async () => {
+      await tempo(false);
+      await open(duet)();
+    }, async () => {
       await pause(900);
       await page.keyboard.press('Enter');
       await waitPhase('play');
@@ -204,7 +213,7 @@ async function record(workDir) {
     });
 
     await shot('tempo', async () => {
-      await page.evaluate(() => document.getElementById('btn-tempo').click());
+      await tempo(true);
       await open(dance)();
     }, async () => {
       await pause(700);
@@ -218,12 +227,12 @@ async function record(workDir) {
       assert.equal((await state()).status, 'solved', 'the scene of Act II is solved by its stored solution');
       await noCaption(page);
       await waitPhase('result');
-      assert.equal(await page.locator('.tempo-mark.earned').count(), 2, 'the recording earns the mark and the handoff it shows');
+      assert.equal(await page.locator('.tempo-mark.earned, .handoff-title.earned').count(), 2, 'the recording earns the mark and the handoff it shows');
       await pause(2200);
     });
 
     await shot('tapes', async () => {
-      await page.evaluate(() => document.getElementById('btn-tempo').click());
+      await tempo(false);
       await open(tapes)();
       await page.keyboard.press('Enter');
       await waitPhase('play');
