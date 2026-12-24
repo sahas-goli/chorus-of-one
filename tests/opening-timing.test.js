@@ -1,4 +1,4 @@
-// Fix 4 of the cold play-test (docs/PLAYTEST_COLD.md): the handoff is the award of "Play in
+// Fix 4 of the cold play-test: the handoff is the award of "Play in
 // tempo" and is heard. The result card leads with it, offers every missed role at once and
 // counts every landed handoff; opening night plays a flourish on a landed handoff and a thin,
 // early or late note where a beat was off the pulse.

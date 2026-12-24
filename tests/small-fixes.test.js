@@ -1,5 +1,5 @@
 /**
- * The small things the three cold play-testers reported (docs/PLAYTEST_COLD.md, "Smaller
+ * The small things the three cold play-testers reported ("Smaller
  * things"): a stray key on opening night, a tap in the count-in, R on an empty take, the
  * title's "Play in tempo" button, the ways on from the ending, the tape that moves first,
  * and the icons in the scene list.

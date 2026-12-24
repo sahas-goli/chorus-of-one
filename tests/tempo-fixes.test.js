@@ -1,4 +1,4 @@
-// The cold play-test (docs/PLAYTEST_COLD.md), fixes 1 and 3 and the shifting pulse: the pulse
+// The cold play-test, fixes 1 and 3 and the shifting pulse: the pulse
 // is heard until the curtain, it is a grid that no press moves, and every press is judged
 // against it, the first of a take and the first after a pause included.
 import { test, describe } from 'node:test';
