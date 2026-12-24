@@ -29,6 +29,7 @@
           <button id="btn-settings" class="btn" type="button">Settings</button>
           <button id="btn-credits" class="btn" type="button">Credits</button>
         </nav>
+        <p class="title-tempo"><button id="btn-tempo" class="link-btn" type="button" role="switch" aria-checked="false" title="Off the beat still counts as a move, and thinking is free"></button><span class="tempo-more"> A soft pulse to move to. Every role is an instrument.</span></p>
         <p id="title-jump" class="title-jump"><span id="title-jump-lead">Short of time? </span><span id="title-jump-more" class="jump-more">The unusual part is the tapes. </span><button id="btn-jump" class="link-btn" type="button" title="Opens the first scene of Act III. Acts I and II teach the takes, plates, doors and crates it builds on.">Jump to Act III: locked tapes</button></p>
       </div>
       <div id="attract" class="attract" aria-hidden="true">
@@ -61,6 +62,8 @@
 
       <div id="stage-wrap" class="stage-wrap">
         <canvas id="stage" class="stage" role="img" aria-label="The stage"></canvas>
+        <div id="pulse" class="pulse" aria-hidden="true"></div>
+        <p id="tempo-count" class="tempo-count" aria-hidden="true" hidden></p>
         <div id="stage-overlay" class="stage-overlay"></div>
         <p id="toast" class="toast" hidden></p>
       </div>
@@ -121,7 +124,7 @@
         <dl class="credit-list">
           <div><dt>Code</dt><dd>All of the code (rules, interface, scenes, tools and tests) was written by AI coding agents. AI agents also did the directing and the testing so far (automated tests, and independent AI review agents in a headless browser), working for the entrant, who owns the entry and its repository. No person has yet played it.</dd></div>
           <div><dt>Pictures</dt><dd>No third-party assets. Every picture is drawn by the game's own code on a canvas, or with CSS and inline SVG written for it.</dd></div>
-          <div><dt>Sound</dt><dd>Synthesized in your browser as you play. There are no audio files. No person has listened to it yet.</dd></div>
+          <div><dt>Sound</dt><dd>Original music and effects, synthesized in your browser as you play. There are no audio files. The sound was measured, but no person has listened to it yet.</dd></div>
           <div><dt>Type</dt><dd>Your device's own fonts. Nothing is downloaded.</dd></div>
           <div><dt>Privacy</dt><dd>The game makes no network requests. Progress is kept in this browser's local storage and nowhere else.</dd></div>
         </dl>
@@ -137,6 +140,7 @@
           <li>Keys: arrows or WASD move, Space waits, Z undoes (and brings back a take you just cleared or replaced), R retakes, 1 to 4 re-record Role A to D and keep the rest, P goes back a role (and clears that role's take), H holds to the curtain, T watches the tapes, G shows their paths, N asks for a nudge once one is on offer and X hides it, M mutes.</li>
           <li>Stuck? After two curtains on a scene that is not working, a nudge is offered; after four, you may skip the scene and come back to it later.</li>
           <li>Touch: swipe on the stage to move, tap it to wait; the buttons under the stage do the rest.</li>
+          <li>Every role is an instrument, and every move plays its next note. With "Play in tempo" switched on (on the title screen or in Settings) a soft pulse runs and the footlights show it: a move on the pulse gets a fuller note, and four out of five earn the mark "In time". Off the beat is still a move, and you can stop to think as long as you like.</li>
         </ul>
         <button class="btn btn-primary" type="button" data-nav="title">Back to title</button>
       </div>
@@ -147,6 +151,9 @@
     <form method="dialog">
       <h2 id="settings-heading">Settings</h2>
       <label class="switch-row"><span>Sound</span><input id="set-sound" type="checkbox" role="switch"></label>
+      <label class="switch-row"><span>Music</span><input id="set-music" type="checkbox" role="switch"></label>
+      <label class="switch-row"><span>Effects</span><input id="set-effects" type="checkbox" role="switch"></label>
+      <label class="switch-row"><span>Play in tempo<small>A soft pulse to move to. Off the beat is still a move, and thinking is free</small></span><input id="set-tempo" type="checkbox" role="switch"></label>
       <label class="switch-row"><span>Reduced motion<small>Shorter transitions, no shimmer</small></span><input id="set-motion" type="checkbox" role="switch"></label>
       <label class="switch-row quiet"><span>Unlock all scenes<small>For judges and the impatient</small></span><input id="set-unlock" type="checkbox" role="switch"></label>
       <div class="dialog-row">

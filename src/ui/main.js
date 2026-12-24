@@ -36,7 +36,9 @@ function boot({ defs, levels }) {
   let save = store.load(ids);
   const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const reduced = () => save.settings.reducedMotion ?? Boolean(motionQuery?.matches);
-  const audio = createAudio({ muted: save.settings.muted });
+  // A link with ?tempo=1 opens the game with "Play in tempo" switched on.
+  if (params.get('tempo') === '1') save.settings.tempo = true;
+  const audio = createAudio({ muted: save.settings.muted, music: save.settings.music, effects: save.settings.effects });
   const live = $('live');
   let screen = 'loading';
   let returnTo = 'title';
@@ -72,6 +74,19 @@ function boot({ defs, levels }) {
     syncMute();
     if (!muted) audio.play('ui');
   };
+
+  /* ---------------------------------------------------- play in tempo */
+  const syncTempo = () => {
+    const { tempo } = save.settings;
+    $('btn-tempo').setAttribute('aria-checked', String(tempo));
+    $('tempo-state').textContent = tempo ? 'on' : 'off';
+    $('set-tempo').checked = tempo;
+  };
+  const setTempo = (tempo) => {
+    save.settings.tempo = tempo;
+    persist();
+    syncTempo();
+  };
   muteButton.addEventListener('click', (event) => {
     audio.unlock();
     if (event.detail > 0) muteButton.blur();
@@ -84,7 +99,7 @@ function boot({ defs, levels }) {
     levels,
     audio,
     announce,
-    getSettings: () => ({ reduced: reduced(), seenControls: save.settings.seenControls }),
+    getSettings: () => ({ reduced: reduced(), seenControls: save.settings.seenControls, tempo: save.settings.tempo }),
     onSolved: (index, ribbons, steps) => {
       save = setProgress(recordSolve(save, ids[index], ribbons, steps), ids[index], null);
       save.settings.seenControls = true;
@@ -156,6 +171,10 @@ function boot({ defs, levels }) {
 
   function show(name, options = {}) {
     if (screen === 'play' && name !== 'play') play.leave();
+    // The title piece goes on over the scene list, the curtain call over the credits after it.
+    if (name === 'play') audio.piece(null);
+    else if (name === 'finale') audio.piece('curtain');
+    else if (name === 'title' && !['select', 'credits'].includes(screen)) audio.piece('title');
     screen = name;
     for (const id of screens) $(`screen-${id}`).hidden = id !== name;
     document.body.dataset.screen = name;
@@ -252,14 +271,14 @@ function boot({ defs, levels }) {
           const briskEarned = hasBrisk && Boolean(entry?.brisk);
           const firstName = level.improv ? 'Improv' : 'Clean';
           const status = entry
-            ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}${hasBrisk ? `, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}` : ''}.`
+            ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}${hasBrisk ? `, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}` : ''}.${entry.inTime ? ' Played in time.' : ''}`
             : skipped ? 'Skipped, not solved yet.' : 'Not solved yet.';
           card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${tapes ? `${tapes} of ${level.roles} roles on tape. ` : ''}${status}${inRehearsal ? ' A rehearsal is in progress.' : ''}`);
           card.innerHTML = `<canvas class="thumb" aria-hidden="true"></canvas>
             <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}${skipped ? '<span class="skipped-tag" aria-hidden="true">Skipped</span>' : ''}${inRehearsal ? '<span class="skipped-tag rehearsing-tag" aria-hidden="true">In rehearsal</span>' : ''}</span>
             <span class="card-title">${escapeHtml(level.title)}</span>
             <span class="card-meta">${level.roles} role${level.roles === 1 ? '' : 's'}${tapes ? ` · <span class="tape-inline">${ICONS.tape}${tapes} on tape</span>` : ` · ${level.beats} beats`}</span>
-            <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${hasBrisk ? rosette('brisk', briskEarned) : ''}</span>`;
+            <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${hasBrisk ? rosette('brisk', briskEarned) : ''}${entry?.inTime ? ICONS.note : ''}</span>`;
           drawThumbnail(card.querySelector('canvas'), level);
         }
         grid.append(card);
@@ -276,6 +295,11 @@ function boot({ defs, levels }) {
     show('play', { index: Number(card.dataset.index), act: true });
   });
 
+  $('btn-tempo').innerHTML = `${ICONS.note}<span>Play in tempo: <b id="tempo-state">off</b></span>`;
+  $('btn-tempo').addEventListener('click', () => {
+    setTempo(!save.settings.tempo);
+    audio.play('ui');
+  });
   $('btn-play').addEventListener('click', () => {
     audio.play('ui');
     show('play', { index: continueIndex(), act: true });
@@ -314,7 +338,12 @@ function boot({ defs, levels }) {
   const menuDialog = $('dlg-menu');
   const dialogOpen = () => settingsDialog.open || menuDialog.open;
   // The scene stands still while a dialog is open: no curtain, card or replay runs on.
-  const syncPause = () => play.setPaused(dialogOpen());
+  const syncPause = () => play.setPaused(dialogOpen() || document.hidden);
+  // So does it, and all sound with it, while the tab is hidden.
+  document.addEventListener('visibilitychange', () => {
+    audio.setHidden(document.hidden);
+    syncPause();
+  });
   let resetArmed = false;
 
   function openSettings(from) {
@@ -323,6 +352,8 @@ function boot({ defs, levels }) {
     $('btn-reset').textContent = 'Reset progress';
     $('reset-note').textContent = '';
     $('set-sound').checked = !save.settings.muted;
+    $('set-music').checked = save.settings.music;
+    $('set-effects').checked = save.settings.effects;
     $('set-motion').checked = reduced();
     $('set-unlock').checked = save.settings.unlockAll;
     settingsDialog.showModal();
@@ -333,6 +364,14 @@ function boot({ defs, levels }) {
     openSettings('title');
   });
   $('set-sound').addEventListener('change', (event) => setMuted(!event.target.checked));
+  for (const kind of ['music', 'effects']) {
+    $(`set-${kind}`).addEventListener('change', (event) => {
+      save.settings[kind] = event.target.checked;
+      audio.setOn(kind, event.target.checked);
+      persist();
+    });
+  }
+  $('set-tempo').addEventListener('change', (event) => setTempo(event.target.checked));
   $('set-motion').addEventListener('change', (event) => {
     save.settings.reducedMotion = event.target.checked;
     persist();
@@ -398,14 +437,14 @@ function boot({ defs, levels }) {
 
   attachKeyboard({
     isBlocked: dialogOpen,
-    onCommand: (command, source, repeat) => {
+    onCommand: (command, source, repeat, at) => {
       if (command === 'mute') {
         setMuted(!save.settings.muted);
         return;
       }
       if (screen === 'play') {
         if (command === 'menu') openMenu();
-        else play.command(command, source, repeat);
+        else play.command(command, source, repeat, at);
       } else if (screen === 'finale') {
         if (command === 'menu' || command === 'continue') endFinale();
       } else if (command === 'menu' && (screen === 'select' || screen === 'credits')) {
@@ -442,8 +481,9 @@ function boot({ defs, levels }) {
       if (moment.line) $('finale-text').classList.add('shown');
       if ((moment.applause > 0 || still) && !finale.applauded) {
         finale.applauded = true;
-        audio.play('applause');
-        audio.play('fanfare');
+        audio.play('applause', { seconds: 5.5 });
+        // The curtain call has music of its own; the fanfare stands in for it.
+        if (!save.settings.music) audio.play('fanfare');
       }
       if (moment.done && !finale.done) {
         finale.done = true;
@@ -455,6 +495,7 @@ function boot({ defs, levels }) {
   requestAnimationFrame(frame);
 
   syncMute();
+  syncTempo();
   show('title');
 
   if (params.get('test') === '1') {

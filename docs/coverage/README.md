@@ -25,7 +25,9 @@ Three files are measured through stand-ins rather than a real browser
   accepts any call. This proves the drawing code runs for every scene without throwing. It
   says nothing about how the result looks; that is checked by eye from the screenshots
   written by `npm run screenshots`.
-- `src/ui/audio.js` runs against a fake `AudioContext`. No sound was listened to.
+- `src/ui/audio.js` and `src/ui/band.js` run against a fake `AudioContext`. No sound was listened to. What the
+  notes are is tested for behaviour in `tests/ui-score.test.js`, and the timing of "Play in tempo" in
+  `tests/ui-tempo.test.js`.
 - `src/ui/input.js` runs against fake keyboard and pointer events.
 
 So the honest summary is: the rules (`src/core`), the phase machine, storage, the models and

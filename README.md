@@ -8,7 +8,7 @@ In Act III the rest of the cast has already recorded their parts and gone home. 
 
 ![Two takes of one scene, then opening night](docs/trailer/chorus-of-one.gif)
 
-A 30-second silent trailer is in `docs/trailer/` (`npm run trailer` records it again from the real game).
+`docs/trailer/chorus-of-one-gameplay.mp4` is about 90 seconds of gameplay with the game's own sound (`npm run gameplay` records it again). A 30-second silent trailer is beside it (`npm run trailer`).
 
 Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 1.
 
@@ -40,7 +40,7 @@ Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 
 
 The press that lifts a card is never played as a move, so lifting a card never spends a beat. Enter, Space or a tap lift every card. An act's title card and a scene's first card are also lifted by any other game key in the table above (Esc and M keep their own meaning). The card between takes is different: besides Enter, Space and a tap, only H, T, G and a deliberate arrow or WASD press lift it, and Z, R, P and 1 to 4 keep their usual meaning there (R only lifts the card once it is up). Acts II and III open with a short title card.
 
-The first scene of each act is open from the start; inside an act, a scene opens when the one before it is solved or skipped. Settings include sound, reduced motion, reset progress and "unlock all scenes" (for judges short of time).
+The first scene of each act is open from the start; inside an act, a scene opens when the one before it is solved or skipped. Settings include sound, music, effects, "Play in tempo", reduced motion, reset progress and "unlock all scenes" (for judges short of time).
 
 ## What is in the game
 - 24 scenes in three acts of 6, 8 and 10: Rehearsal (takes, marks, plates and doors), Props (crates, up to three door colours, slipping through a door behind yourself) and Tapes (roles you can't re-record). The last two scenes of Props and the two before the finale of Tapes are the hard ones: three roles to record, and the first plan that comes to mind does not work.
@@ -50,6 +50,15 @@ The first scene of each act is open from the start; inside an act, a scene opens
 - If a scene won't come right, the game offers a nudge after two failed curtains, a stronger one after that, and a way to skip the scene after four.
 - A curtain call when the last scene is solved.
 - All graphics are drawn in code and all sound is synthesized in the browser. There are no image, audio or font files and no network requests.
+
+## The music
+Each role is an instrument: the Lead a clarinet, the Rival a plucked bass, the Fool a celesta, the Diva a horn. A move plays the role's next note. The first take is a lone line, every later take joins the ones before it, and opening night plays the whole band at a steady pace.
+- The notes come from a chord progression that is counted back from the curtain, so any mix of moves at any speed is in harmony, and the last beat of a take is always the last chord. It resolves when the scene works, stops on an open chord while a role is still to come, and is left hanging when the scene does not work.
+- Up, down, left and right pick different notes of the chord. A wait is a breath, a blocked move is cut short, and a flub slides down. A taped role sounds like an old tape recorder until something gets in its way.
+- Each act has its own key: F major, D minor ending in D major, G minor ending in B flat major. The title screen and the curtain call have short pieces of their own. Nothing plays while you think.
+- The music is original and was written for this game, as code: `src/ui/score.js` decides which notes sound and when, `src/ui/band.js` plays them.
+
+**Play in tempo** is an option, off by default: a switch on the title screen and in Settings, or `?tempo=1` at the end of the address. A soft pulse runs, and the footlights show it. A key press or a swipe near the pulse (about 120 ms either side in Act I) is "in time": it gets a fuller note, a flare of the footlights and a running count. Off the beat is still a legal move, only plainer. Pausing costs nothing: the pulse goes quiet and picks up again where you come back in. Opening night keeps the timing of your takes, and four beats out of five on the pulse earn the mark "In time" on the result card, beside the ribbons and not counted with them.
 
 ## How it was built
 All production code in this repository was written by AI coding agents. The concept, requirements and task briefs also came from an agent (the main session below). AI agents did the directing, the building and the testing so far, working for the entrant, who owns the entry and its repository. No person has yet played the game or heard its sound.
@@ -82,15 +91,16 @@ npm test          # unit tests, scene solutions, solver
 npm run coverage  # the same with Node's built-in coverage
 npm run e2e       # Playwright: plays scenes in Chromium and solves all 24
 ```
+`node tools/sound.mjs <folder>` renders the music and the effects to WAV files in Chromium, for measuring.
 `npm run e2e` needs Playwright and a Chromium it can launch; the other commands need only Node. The game has been tested in Chromium only.
 
 ## Layout
 ```
 index.html, styles.css   page shell and styles
 src/core/                rules of play: pure logic, no browser APIs
-src/ui/                  canvas stage, screens, input, sound, saving
+src/ui/                  canvas stage, screens, input, music and sound, saving
 src/levels.js            the 24 scenes
-tools/                   static server, solver and scene search
+tools/                   static server, solver, scene search, sound rendering, recording
 tests/                   unit, scene and browser tests
 docs/                    requirements, plan, scenes, QA report, coverage, screenshots
 ```

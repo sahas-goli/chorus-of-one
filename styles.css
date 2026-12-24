@@ -244,6 +244,11 @@ body[data-screen="select"] .mute-btn, body[data-screen="credits"] .mute-btn { po
   margin-top: clamp(4px, 1.5vh, 16px);
 }
 .title-menu .btn-big { grid-column: 1 / -1; justify-self: center; }
+/* "Play in tempo", under the menu. */
+.title-tempo { color: var(--cream); font-size: 0.9rem; line-height: 1.25; text-shadow: 0 1px 2px #000, 0 2px 10px #000; }
+.title-tempo .link-btn { display: inline-flex; align-items: center; gap: 0.35em; min-height: 44px; padding: 0.2em 0.3em; color: var(--gold-bright); font-size: 1rem; text-shadow: inherit; }
+.title-tempo .link-btn:hover { color: var(--cream); }
+.title-tempo .icon { width: 1.1em; height: 1.1em; }
 /* The line under the menu that leads straight to Act III. */
 .title-jump {
   max-width: 34em;
@@ -259,7 +264,7 @@ body[data-screen="select"] .mute-btn, body[data-screen="credits"] .mute-btn { po
    one row and the toy theatre under it keeps its height. */
 @media (max-width: 639px), (max-height: 700px) {
   .title-jump { font-size: 0.86rem; }
-  .title-jump .jump-more { display: none; }
+  .title-jump .jump-more, .title-tempo .tempo-more { display: none; }
   .title-jump .link-btn { padding-inline: 0.15em; }
 }
 .page-note { font-size: 0.84rem; }
@@ -536,6 +541,29 @@ canvas.thumb { width: 100%; height: 64px; }
   -webkit-user-select: none;
   cursor: pointer;
 }
+/* "Play in tempo": the footlights come up on the pulse, and the running count stands among them. */
+.pulse {
+  position: absolute;
+  inset: auto 0 0;
+  height: 22%;
+  opacity: 0;
+  background: linear-gradient(to top, rgba(255, 214, 122, 0.85), rgba(255, 190, 90, 0.28) 32%, transparent);
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.tempo-count {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: rgba(20, 10, 14, 0.92);
+  color: var(--gold-bright);
+  font-size: 0.86rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .stage-overlay {
   position: absolute;
   inset: 0;
@@ -808,6 +836,8 @@ canvas.thumb { width: 100%; height: 64px; }
 }
 .cell.k-bump { border-style: dashed !important; }
 .cell.k-bump .icon { opacity: 0.45; }
+/* A beat that was in time has a small light under it. */
+.cell.in-time::after { content: ""; position: absolute; bottom: 2px; left: 50%; width: 6px; height: 3px; margin-left: -3px; border-radius: 2px; background: var(--gold-bright); }
 .cell.k-flub {
   border-color: #ff6b7a !important;
   background: repeating-linear-gradient(135deg, #4a1520 0 4px, #32101a 4px 8px) !important;
@@ -1053,6 +1083,9 @@ canvas.thumb { width: 100%; height: 64px; }
 .award-name { font-weight: 800; letter-spacing: 0.04em; }
 .award.missed .award-name { color: #a8958a; }
 .award-note { color: var(--muted); font-size: 0.78rem; line-height: 1.25; text-wrap: balance; }
+.tempo-mark { display: flex; align-items: center; justify-content: center; gap: 0.4em; margin: -2px 0 8px; color: var(--gold-bright); font-size: 0.9rem; }
+.tempo-mark .icon { width: 1.2em; height: 1.2em; flex: none; }
+.tempo-mark.missed { color: #a8958a; }
 @keyframes ribbon-in {
   from { transform: translateY(-26px) scale(1.7) rotate(-14deg); opacity: 0; }
   to { transform: none; opacity: 1; }
@@ -1178,6 +1211,11 @@ canvas.thumb { width: 100%; height: 64px; }
   .card-result .card-eyebrow { display: none; }
   .screen-play[data-result] .card-result { padding-top: 8px; }
   .screen-play[data-result] .card-result .link-btn { min-height: 40px; }
+  /* The mark for playing in time shares the last row with the link, so the card stays low. */
+  .screen-play[data-result] .result-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 12px; }
+  .screen-play[data-result] .result-actions .card-buttons { order: -1; width: 100%; }
+  .screen-play[data-result] .tempo-mark { margin: 0; }
+  .screen-play[data-result] .tempo-mark .tempo-more { display: none; }
   .screen-play[data-result] .awards { margin: 4px 0 6px; }
   /* Two ribbons stand side by side here, so the card stays low enough for four roles. */
   .screen-play[data-result] .awards:not(.single) { grid-template-columns: 1fr 1fr; gap: 5px; }

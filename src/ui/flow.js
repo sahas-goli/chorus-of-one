@@ -18,6 +18,8 @@ import { createSession, replayFrames } from '../core/session.js';
 import { WAIT, countSteps, initialState, isDoorOpen, runTake, step } from '../core/sim.js';
 import { COLOURS, isDoor, tileAt } from '../core/level.js';
 import { MOVES, NUDGE_AFTER, helpOffer, runSummary } from './model.js';
+import { beatNotes, openingNotes } from './score.js';
+import { streakOf, verdict } from './tempo.js';
 import { DOOR_STYLES, roleStyle } from './theme.js';
 
 export const PHASES = Object.freeze(['idle', 'intro', 'play', 'interlude', 'stuck', 'solved-intro', 'opening', 'result', 'preview']);
@@ -79,14 +81,15 @@ export function listLetters(count) {
 
 /**
  * The pace of the first opening-night replay, in milliseconds a beat: slow enough to follow
- * (300 ms), a little quicker for very long scenes so that the replay itself stays under
- * about six seconds and the whole sequence, cards and curtains included, under about eight.
+ * and to be heard as a tune (380 ms), a little quicker for the longest scenes so that the
+ * replay itself stays at about five seconds and the whole sequence, cards and curtains
+ * included, under about eight.
  * "Replay" on the result card runs at REPLAY_PACE_MS whatever the length.
  */
 export function openingPace(beats) {
-  return Math.round(Math.min(300, Math.max(180, 6000 / Math.max(1, beats))));
+  return Math.round(Math.min(380, Math.max(180, 5000 / Math.max(1, beats))));
 }
-export const REPLAY_PACE_MS = 320;
+export const REPLAY_PACE_MS = 400;
 /** How long the final pose is left in view before the result card comes up. */
 export const POSE_MS = 1000;
 
@@ -247,7 +250,9 @@ export class PlayFlow {
    * @param {object} options
    * @param {object} options.level parsed level
    * @param {object} options.host receives sync, card, toast, announce, sound, snap, move,
-   *   curtain, celebrate, solved, progress, help and exit calls (see play.js)
+   *   curtain, celebrate, solved, progress, help and exit calls (see play.js), and, if it
+   *   has them, music (the notes of a beat, see score.js), hush, and judge (how the press
+   *   being played sat on the pulse, see tempo.js; null when there is none)
    * @param {{set: Function, clear: Function}} options.clock timers
    * @param {() => boolean} [options.isReduced] reduced motion
    * @param {boolean} [options.isLast] last scene of the game
@@ -268,14 +273,19 @@ export class PlayFlow {
    * @param {boolean} [options.nudgesOpen] whether nudges asked for on an earlier visit are
    *   on screen from the start. False for a scene that is already solved or is being
    *   rehearsed again: there they come back only when asked for (W07)
+   * @param {() => number|null} [options.pulse] a beat of "Play in tempo" in ms, or null when
+   *   the player sets the time: opening night then runs at that tempo
    */
-  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null, nudges = [], help = null, isTouch = () => false, actCard = null, showPar = () => true, nudgesOpen = true, primer = '' }) {
-    Object.assign(this, { level, host, clock, isReduced, isLast, label, nudges, isTouch, actCard, showPar, primer });
+  constructor({ level, host, clock, isReduced = () => false, isLast = false, label = '', saved = null, nudges = [], help = null, isTouch = () => false, actCard = null, showPar = () => true, nudgesOpen = true, primer = '', pulse = () => null }) {
+    Object.assign(this, { level, host, clock, isReduced, isLast, label, nudges, isTouch, actCard, showPar, primer, pulse });
     this.help = { fails: help?.fails ?? 0, shown: Math.min(help?.shown ?? 0, nudges.length) };
     // A nudge that was asked for stays on screen until the player hides it or solves the scene.
     this.nudgeOpen = Boolean(nudgesOpen) && this.help.shown > 0;
     this.cardAt = null;
     this.routes = { key: null, paths: [] };
+    // How each beat sat on the pulse when it was last played that way, by role and by the
+    // script up to it. Undo, retakes and kept takes need no bookkeeping: a script knows its own.
+    this.timing = new Map();
     this.session = createSession(level);
     this.restored = false;
     let restoredBack = null;
@@ -670,9 +680,14 @@ export class PlayFlow {
     this.discarded = null;
     this.back = null;
     this.beatPassed();
+    const timing = this.host.judge?.() ?? null;
+    const key = `${session.liveRole}:${session.live}`;
+    if (timing) this.timing.set(key, timing);
+    else this.timing.delete(key);
     const staged = this.staged(events);
     this.host.move(session.state, staged, this.tweenMs);
     this.playEvents(staged, session.liveRole, action, session.states[session.beat - 1], session.state);
+    this.playNotes(staged, session.beat - 1);
     this.noteBlocked(events, session.states[session.beat - 1], session.state, session.beat);
     this.describeBeat(events, session.states[session.beat - 1], session.state);
     this.host.progress();
@@ -905,6 +920,7 @@ export class PlayFlow {
     this.preview = null;
     this.playhead = null;
     this.host.celebrate(false);
+    this.host.hush?.();
     this.phase = 'play';
     if (glide) this.host.move(next.state, [], this.reduced ? 0 : 90);
     else this.host.snap(next.state);
@@ -981,7 +997,8 @@ export class PlayFlow {
     if (status === 'solved') {
       // A solved scene needs no nudge: it goes out of sight and comes back only if asked for.
       this.nudgeOpen = false;
-      this.host.solved(session.ribbons, session.steps);
+      const performance = this.performance();
+      this.host.solved(performance?.earned ? { ...session.ribbons, inTime: true } : session.ribbons, session.steps);
     }
     this.host.sync();
 
@@ -990,6 +1007,7 @@ export class PlayFlow {
       const staged = this.staged(frame.events);
       this.host.move(frame.state, staged, this.tweenMs);
       this.playEvents(staged, session.liveRole, 'W', session.states[frame.beat - 1], frame.state);
+      this.playNotes(staged, frame.beat - 1, true);
       this.noteBlocked(frame.events, session.states[frame.beat - 1], frame.state, frame.beat);
       this.playhead = frame.beat;
       this.host.sync();
@@ -1111,15 +1129,23 @@ export class PlayFlow {
     this.host.card(null);
     this.setPhase('opening');
     yield* this.curtainTo(1, again ? 560 : 260);
-    const pace = again ? REPLAY_PACE_MS : openingPace(beats);
+    const pace = this.pulse() ?? (again ? REPLAY_PACE_MS : openingPace(beats));
+    const notes = openingNotes({
+      act: this.level.act, events: replay.events, roles: this.level.roles, taped: this.level.given.length, pace,
+      timing: scripts.map((script, role) => this.timingOf(role, script)),
+    });
+    const began = this.clock.now();
     for (let beat = 0; beat < beats; beat += 1) {
       if (this.run.skipping) break;
       this.host.move(replay.states[beat + 1], replay.events[beat], this.reduced ? 0 : Math.min(170, pace - 20));
       this.playEvents(replay.events[beat], -1, null, replay.states[beat], replay.states[beat + 1]);
+      this.host.music?.(notes[beat], { beat, pace });
       this.playhead = beat + 1;
       this.host.sync();
-      yield pace;
+      // Counted from the first beat, so that late timers do not add up and drag the tempo.
+      yield Math.max(1, began + (beat + 1) * pace - this.clock.now());
     }
+    if (this.run.skipping) this.host.hush?.();
     this.host.snap(replay.states[replay.states.length - 1]);
     this.playhead = beats;
     this.host.sync();
@@ -1156,8 +1182,21 @@ export class PlayFlow {
       title: level.title,
       summary: runSummary({ steps, par, flubs: replay.flubs }),
       ribbons: list,
+      // "Play in tempo" has a mark of its own beside the ribbons; it is not one of them.
+      tempo: this.performance(),
       last: this.isLast,
     };
+  }
+
+  /** How each beat of a role's script sat on the pulse, or null for beats that were not judged. */
+  timingOf(role, script) {
+    return Array.from(script, (_, beat) => this.timing.get(`${role}:${script.slice(0, beat + 1)}`) ?? null);
+  }
+
+  /** The run as a performance in tempo (tempo.js), or null when it was not played in tempo. */
+  performance() {
+    const scripts = this.session.scripts.slice(this.session.locked);
+    return verdict(scripts.flatMap((script, i) => this.timingOf(i + this.session.locked, script)), countSteps(scripts));
   }
 
   /**
@@ -1192,13 +1231,18 @@ export class PlayFlow {
     this.setPhase('preview');
     this.host.toast(`Watching the tape${many ? 's' : ''} alone`);
     yield 350;
+    const pace = this.reduced ? 260 : 320;
+    const began = this.clock.now();
     for (let beat = 0; beat < solo.events.length; beat += 1) {
       if (this.run.skipping) break;
       this.host.move(solo.states[beat + 1], solo.events[beat], this.reduced ? 0 : 170);
       this.playEvents(solo.events[beat], -1, null, solo.states[beat], solo.states[beat + 1]);
+      this.host.music?.(beatNotes({
+        act: this.level.act, beat, beats: this.level.beats, ending: 'open', voices: this.voices(solo.events[beat], solo.states[beat].actors.length, -1),
+      }), { beat, pace });
       this.playhead = beat + 1;
       this.host.sync();
-      yield this.reduced ? 260 : 320;
+      yield Math.max(1, began + (beat + 1) * pace - this.clock.now());
     }
     yield 800;
     this.mode = 'play';
@@ -1221,6 +1265,13 @@ export class PlayFlow {
   playEvents(events, liveRole, action, before = null, after = null) {
     let stepped = false;
     let echoed = false;
+    // Two crates or two blocked roles on one beat are heard as one: the same sound twice at
+    // the same moment is only louder.
+    const heard = new Set();
+    const once = (name) => {
+      if (!heard.has(name)) this.host.sound(name);
+      heard.add(name);
+    };
     for (const event of events) {
       if (event.type === 'move') {
         if (event.role === liveRole || liveRole < 0) {
@@ -1230,15 +1281,31 @@ export class PlayFlow {
           this.host.sound('echoStep', { role: event.role });
           echoed = true;
         }
-      } else if (event.type === 'bump') this.host.sound('bump');
-      else if (event.type === 'flub') this.host.sound('flub');
-      else if (event.type === 'push') this.host.sound('push');
-      else this.host.sound('plate');
+      } else once({ bump: 'bump', flub: 'flub', push: 'push' }[event.type] ?? 'plate');
     }
     for (const change of doorChanges(this.level, before, after)) {
-      if (!change.held) this.host.sound(change.open ? 'doorOpen' : 'doorClose');
+      if (!change.held) once(change.open ? 'doorOpen' : 'doorClose');
     }
     if (action === 'W' && events.length === 0) this.host.sound('wait');
+  }
+
+  /** What each role on stage does on a beat, for the score. */
+  voices(events, roles, live, timing = () => null) {
+    return Array.from({ length: roles }, (_, role) => {
+      const event = events.find((e) => e.role === role && ['move', 'bump', 'flub'].includes(e.type));
+      return { role, kind: event?.type ?? 'wait', action: event?.action ?? 'W', live: role === live, taped: role < this.level.given.length, timing: timing(role) };
+    });
+  }
+
+  /** The notes of a beat of the take in hand. The last one says how the take ends. */
+  playNotes(events, beat, fast = false) {
+    const session = this.session;
+    const scripts = session.scripts;
+    this.host.music?.(beatNotes({
+      act: this.level.act, beat, beats: this.level.beats, fast,
+      ending: session.status === 'solved' ? 'home' : session.canAdvance ? 'open' : 'hang',
+      voices: this.voices(events, scripts.length, session.liveRole, (role) => this.timingOf(role, scripts[role].slice(0, beat + 1))[beat]?.mark ?? null),
+    }));
   }
 
   /**
@@ -1459,6 +1526,7 @@ export class PlayFlow {
     const base = tapeSteps(level);
     const amending = session.amending;
     const mayAmend = !opening && !preview && ['play', 'interlude', 'stuck'].includes(this.phase);
+    const timing = preview ? [] : (opening ? this.replay.scripts : session.scripts).map((script, role) => (role < taped ? [] : this.timingOf(role, script)));
     return {
       opening,
       preview,
@@ -1466,6 +1534,9 @@ export class PlayFlow {
       taped,
       // The role being re-recorded beside the others, or null; and which roles may be picked.
       amending,
+      // "Play in tempo": how each beat sat on the pulse, by role, and the running count.
+      timing,
+      streak: streakOf(timing[session.liveRole] ?? []),
       amendable: Array.from({ length: level.roles }, (_, role) => mayAmend && session.canAmend(role)),
       role: session.liveRole,
       takeNo: session.liveRole - taped + 1,

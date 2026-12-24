@@ -805,10 +805,10 @@ async function main() {
     assert.ok(solved.solved.includes(first.id), 'the solve was saved');
     assert.deepEqual(await page.evaluate(() => window.__chorus.save().skipped), {}, 'solving a skipped scene clears the skip');
     await waitPhase(page, 'result');
-    // R02: the replay runs at about 300 ms a beat and the final pose is held for a second
+    // R02: the replay runs at about 380 ms a beat and the final pose is held for a second
     // before the card: followable, and still well under eight seconds.
     const replayMs = Date.now() - solvedAt;
-    assert.ok(replayMs > first.beats * 280 + 1000 && replayMs < 7500, `R02: the first replay can be followed and is not long (${replayMs} ms for ${first.beats} beats)`);
+    assert.ok(replayMs > first.beats * 360 + 1000 && replayMs < 7500, `R02: the first replay can be followed and is not long (${replayMs} ms for ${first.beats} beats)`);
     await page.waitForSelector('.card-result [data-act="next"]');
     assert.ok(await page.isVisible('.card-result .awards'), 'ribbons are shown');
     // R02: with the stage beside the HUD the card stands in the side column, clear of the stage.
@@ -1575,6 +1575,72 @@ async function main() {
     await land.waitForTimeout(400);
     await shot(land, 'landscape-not-working');
     await wide.close();
+
+    /* ---------------- music settings and "Play in tempo" ---------------- */
+    for (const options of [{ viewport: { width: 1280, height: 720 } }, { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }]) {
+      const band = await browser.newContext(options);
+      const music = await band.newPage();
+      watch(music);
+      await music.goto(base);
+      await music.waitForSelector('#screen-title:not([hidden])');
+      const size = `${options.viewport.width}x${options.viewport.height}`;
+      const checked = (selector) => music.getAttribute(selector, 'aria-checked');
+      assert.equal(await checked('#btn-tempo'), 'false', 'tempo is off until it is asked for');
+      assert.ok(await reachable(music, '#btn-tempo'), `the tempo switch can be pressed at ${size}`);
+      await music.focus('#btn-tempo');
+      await music.keyboard.press('Space');
+      assert.equal(await checked('#btn-tempo'), 'true');
+      await music.click('#btn-settings');
+      assert.ok(await music.isChecked('#set-tempo'), 'the same switch in Settings');
+      for (const id of ['set-music', 'set-effects']) {
+        assert.ok(await music.isChecked(`#${id}`));
+        await music.focus(`#${id}`);
+        await music.keyboard.press('Space');
+        assert.equal(await music.isChecked(`#${id}`), false, `${id} works from the keyboard`);
+      }
+      assert.deepEqual(await music.evaluate(() => { const { music: m, effects, tempo } = window.__chorus.save().settings; return { m, effects, tempo }; }), { m: false, effects: false, tempo: true });
+      await music.click('#set-music');
+      await music.click('#set-effects');
+      await music.click('#dlg-settings button[value="close"]');
+
+      /** Presses a key each time the footlights come up, as a player who watches them does. */
+      const onPulse = async (script) => {
+        for (const action of script) {
+          await music.evaluate(() => new Promise((done) => {
+            const lights = document.getElementById('pulse');
+            let before = 1;
+            const look = () => {
+              const now = Number(lights.style.opacity);
+              if (now > before + 0.1 && before < 0.1) done();
+              else {
+                before = now;
+                requestAnimationFrame(look);
+              }
+            };
+            requestAnimationFrame(look);
+          }));
+          await music.keyboard.press(KEYS[action]);
+        }
+      };
+      await load(music, duet);
+      assert.ok(await music.isVisible('#tempo-count'));
+      for (let role = 0; role < roles(duet); role += 1) {
+        await onPulse(duet.solution[role]);
+        if (role + 1 < roles(duet)) await nextTake(music);
+      }
+      assert.ok(await music.locator('.cell.in-time').count() >= 5, 'a player who watches the lights is mostly in time');
+      await waitPhase(music, 'result');
+      const judged = /(\d+) of (\d+) beats on the pulse/.exec(await music.textContent('.tempo-mark'));
+      assert.ok(judged, 'the result card has its line');
+      const earned = await music.locator('.tempo-mark.earned').count() === 1;
+      assert.equal(earned, judged[1] * 5 >= judged[2] * 4);
+      assert.equal(await music.evaluate((id) => window.__chorus.save().solved[id].inTime === true, duet.id), earned);
+      assert.equal(await music.locator('.award').count(), 2, 'it is not one of the ribbons');
+      await music.waitForTimeout(500);
+      assert.ok(await reachable(music, '.card-result [data-act="next"]'), `the way on is in reach at ${size}`);
+      await shot(music, `tempo-${options.isMobile ? 'phone' : 'desktop'}`);
+      await band.close();
+    }
 
     assert.deepEqual(problems, [], 'no console errors or failed requests');
     console.log(`e2e smoke passed: ${LEVELS.length} scenes solved${WRITE_SHOTS ? '; screenshots written to docs/screenshots/' : ''}`);

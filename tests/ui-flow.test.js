@@ -821,11 +821,11 @@ describe('opening night and the result', () => {
     assert.ok(flow.playhead >= 1);
     assert.equal(flow.hud().opening, true);
     assert.equal(flow.hud().track.liveRole, -1);
-    clock.advance(1400);
-    assert.equal(flow.phase, 'opening', 'five beats at 300 ms are still being watched 2.9 s after the last key');
+    clock.advance(1700);
+    assert.equal(flow.phase, 'opening', 'five beats at 380 ms are still being watched 3.2 s after the last key');
     assert.equal(flow.playhead, DOOR.beats, 'the last beat has been shown');
     assert.equal(host.cardKind, null, 'and the final pose is in view, with no card over it');
-    clock.advance(POSE_MS);
+    clock.advance(POSE_MS + 100);
     assert.equal(flow.phase, 'result', 'the card follows about a second later');
     assert.equal(host.cardKind, 'result');
     assert.equal(host.party, true);
@@ -846,13 +846,13 @@ describe('opening night and the result', () => {
     assert.deepEqual(host.exits, ['next', 'again', 'scenes']);
   });
 
-  test('R02: the pace is 300 ms a beat, eased for very long scenes, and reduced motion keeps it', () => {
-    assert.equal(openingPace(5), 300);
-    assert.equal(openingPace(15), 300, 'the longest shipped scene');
-    assert.equal(openingPace(20), 300);
-    assert.equal(openingPace(24), 250);
+  test('R02: the pace is 380 ms a beat, eased for very long scenes, and reduced motion keeps it', () => {
+    assert.equal(openingPace(5), 380);
+    assert.equal(openingPace(13), 380);
+    assert.equal(openingPace(15), 333, 'the longest shipped scene');
+    assert.equal(openingPace(20), 250);
     assert.equal(openingPace(60), 180);
-    assert.equal(openingPace(0), 300);
+    assert.equal(openingPace(0), 380);
     for (let beats = 1; beats <= 60; beats += 1) {
       if (beats <= 33) assert.ok(beats * openingPace(beats) <= 6050, `${beats} beats replay in about 6 s or less`);
       assert.ok(openingPace(beats) >= 180 && openingPace(beats) <= REPLAY_PACE_MS);
@@ -862,7 +862,7 @@ describe('opening night and the result', () => {
     play(calm.flow, ['continue', 'R', 'R', 'W', 'W']);
     calm.clock.advance(700);
     assert.equal(calm.flow.phase, 'opening');
-    calm.clock.advance(SOLO.beats * 300 - 200);
+    calm.clock.advance(SOLO.beats * 380 - 200);
     assert.equal(calm.flow.phase, 'opening');
     calm.clock.advance(200 + POSE_MS);
     assert.equal(calm.flow.phase, 'result');

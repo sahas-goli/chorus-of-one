@@ -9,6 +9,7 @@
     "coverage": "node tests/coverage.mjs",
     "serve": "node tools/serve.mjs",
     "trailer": "node tools/trailer.mjs",
+    "gameplay": "node tools/gameplay.mjs",
     "e2e": "node tests/e2e/smoke.mjs",
     "screenshots": "node tests/e2e/smoke.mjs --screenshots"
   },

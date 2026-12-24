@@ -26,11 +26,11 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const OUT = join(ROOT, 'docs', 'trailer');
+export const OUT = join(ROOT, 'docs', 'trailer');
 const MP4 = join(OUT, 'chorus-of-one-trailer.mp4');
 const GIF = join(OUT, 'chorus-of-one.gif');
-const SIZE = { width: 1280, height: 720 };
-const KEYS = { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight', W: 'Space' };
+export const SIZE = { width: 1280, height: 720 };
+export const KEYS = { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight', W: 'Space' };
 /**
  * Finds a program: the path in the environment variable when one is set (FFMPEG, FFPROBE),
  * otherwise the first match on PATH, with the Windows extensions tried too. Null when it is
@@ -52,14 +52,14 @@ function findTool(name, override) {
   }
   return null;
 }
-const FFMPEG = findTool('ffmpeg', process.env.FFMPEG);
-const FFPROBE = findTool('ffprobe', process.env.FFPROBE);
+export const FFMPEG = findTool('ffmpeg', process.env.FFMPEG);
+export const FFPROBE = findTool('ffprobe', process.env.FFPROBE);
 const MP4_LIMIT = 6 * 1024 * 1024;
 const GIF_LIMIT = 3 * 1024 * 1024;
 /** Milliseconds between key presses: slow enough to follow, quick enough for 30 seconds. */
 const PACE = 430;
 
-async function loadPlaywright() {
+export async function loadPlaywright() {
   try {
     return await import('playwright');
   } catch {
@@ -68,7 +68,7 @@ async function loadPlaywright() {
   }
 }
 
-function freePort() {
+export function freePort() {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once('error', reject);
@@ -79,7 +79,7 @@ function freePort() {
   });
 }
 
-function startServer(port) {
+export function startServer(port) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [join(ROOT, 'tools', 'serve.mjs'), String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
     child.once('error', reject);
@@ -90,14 +90,57 @@ function startServer(port) {
   });
 }
 
-function run(command, args) {
+export function run(command, args) {
   const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`${command} failed:\n${(result.stderr || '').split('\n').slice(-12).join('\n')}`);
   return result.stdout;
 }
 
-const seconds = (file) => Number(run(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).trim());
-const megabytes = (file) => (statSync(file).size / 1024 / 1024).toFixed(2);
+export const seconds = (file) => Number(run(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).trim());
+export const megabytes = (file) => (statSync(file).size / 1024 / 1024).toFixed(2);
+
+/** Adds the trailer's own overlay elements to the page (again after any reload). */
+export const dress = (page) => page.evaluate(() => {
+  if (document.getElementById('trailer-caption')) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    #trailer-caption { position: fixed; left: 50%; z-index: 2147483646; transform: translateX(-50%);
+      max-width: 1100px; padding: 9px 26px 10px; border-radius: 10px; border: 1px solid #d9b25c;
+      background: rgba(14, 8, 12, 0.96); color: #fff3d6; font: 600 27px/1.25 Georgia, 'Times New Roman', serif;
+      letter-spacing: 0.01em; white-space: nowrap; text-align: center; pointer-events: none;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); opacity: 0; transition: opacity 220ms ease; }
+    #trailer-caption.on { opacity: 1; }
+    #trailer-cut { position: fixed; inset: 0; z-index: 2147483647; background: #000; pointer-events: none;
+      opacity: 0; transition: opacity 180ms linear; }
+    #trailer-cut.on { opacity: 1; }`;
+  document.head.append(style);
+  for (const id of ['trailer-caption', 'trailer-cut']) {
+    const el = document.createElement('div');
+    el.id = id;
+    el.setAttribute('aria-hidden', 'true');
+    document.body.append(el);
+  }
+});
+
+/**
+ * Shows a caption. `top` is its distance from the top of the window in pixels. Without
+ * one the caption sits on the play screen's stage, over the footlights and clear of the
+ * actors, centred on the stage (which has the script rows beside it at this window size).
+ */
+export const caption = (page, text, top = null, minHeight = 0) => page.evaluate(([words, y, least]) => {
+  const el = document.getElementById('trailer-caption');
+  el.textContent = words;
+  const stage = document.getElementById('stage-wrap').getBoundingClientRect();
+  const onStage = y === null && stage.width > 0;
+  el.style.left = onStage ? `${stage.left + stage.width / 2}px` : '50%';
+  el.style.fontSize = onStage ? `${Math.min(27, stage.width / 26)}px` : '';
+  el.style.top = `${onStage ? stage.bottom - 62 : y ?? 648}px`;
+  el.style.boxSizing = 'border-box';
+  el.style.minHeight = `${least}px`;
+  el.style.lineHeight = least ? `${least - 22}px` : '';
+  el.classList.add('on');
+}, [text, top, minHeight]);
+export const noCaption = (page) => page.evaluate(() => document.getElementById('trailer-caption').classList.remove('on'));
 
 /** Records the whole trailer in one page and returns the webm with the times of its parts. */
 async function record(workDir) {
@@ -145,47 +188,6 @@ async function record(workDir) {
         await pause(pace);
       }
     };
-    /** Adds the trailer's own overlay elements to the page (again after any reload). */
-    const dress = () => page.evaluate(() => {
-      if (document.getElementById('trailer-caption')) return;
-      const style = document.createElement('style');
-      style.textContent = `
-        #trailer-caption { position: fixed; left: 50%; z-index: 2147483646; transform: translateX(-50%);
-          max-width: 1100px; padding: 9px 26px 10px; border-radius: 10px; border: 1px solid #d9b25c;
-          background: rgba(14, 8, 12, 0.96); color: #fff3d6; font: 600 27px/1.25 Georgia, 'Times New Roman', serif;
-          letter-spacing: 0.01em; white-space: nowrap; text-align: center; pointer-events: none;
-          box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); opacity: 0; transition: opacity 220ms ease; }
-        #trailer-caption.on { opacity: 1; }
-        #trailer-cut { position: fixed; inset: 0; z-index: 2147483647; background: #000; pointer-events: none;
-          opacity: 0; transition: opacity 180ms linear; }
-        #trailer-cut.on { opacity: 1; }`;
-      document.head.append(style);
-      for (const id of ['trailer-caption', 'trailer-cut']) {
-        const el = document.createElement('div');
-        el.id = id;
-        el.setAttribute('aria-hidden', 'true');
-        document.body.append(el);
-      }
-    });
-    /**
-     * Shows a caption. `top` is its distance from the top of the window in pixels. Without
-     * one the caption sits on the play screen's stage, over the footlights and clear of the
-     * actors, centred on the stage (which has the script rows beside it at this window size).
-     */
-    const caption = (text, top = null, minHeight = 0) => page.evaluate(([words, y, least]) => {
-      const el = document.getElementById('trailer-caption');
-      el.textContent = words;
-      const stage = document.getElementById('stage-wrap').getBoundingClientRect();
-      const onStage = y === null && stage.width > 0;
-      el.style.left = onStage ? `${stage.left + stage.width / 2}px` : '50%';
-      el.style.fontSize = onStage ? `${Math.min(27, stage.width / 26)}px` : '';
-      el.style.top = `${onStage ? stage.bottom - 62 : y ?? 648}px`;
-      el.style.boxSizing = 'border-box';
-      el.style.minHeight = `${least}px`;
-      el.style.lineHeight = least ? `${least - 22}px` : '';
-      el.classList.add('on');
-    }, [text, top, minHeight]);
-    const noCaption = () => page.evaluate(() => document.getElementById('trailer-caption').classList.remove('on'));
     /**
      * Cuts to black, sets the next shot up behind it, and cuts back. The set-up time is noted
      * in `hidden`, with black to spare on both sides, so the encode can drop it.
@@ -194,7 +196,7 @@ async function record(workDir) {
       await page.evaluate(() => document.getElementById('trailer-cut').classList.add('on'));
       await pause(300);
       const from = (Date.now() - t0) / 1000;
-      await noCaption();
+      await noCaption(page);
       await setUp();
       hidden.push([from, (Date.now() - t0) / 1000]);
       await pause(200);
@@ -205,11 +207,11 @@ async function record(workDir) {
     /* ---------------- shot 1: the title, with its attract replay ---------------- */
     await page.goto(`http://localhost:${port}/index.html?test=1`);
     await page.waitForSelector('#screen-title:not([hidden])');
-    await dress();
+    await dress(page);
     await page.waitForFunction(() => window.__chorus.attract().beat >= 1, null, { timeout: 15000 });
     mark('start');
     await pause(300);
-    await caption('You are the only actor.', 648);
+    await caption(page, 'You are the only actor.', 648);
     await pause(1800);
 
     /* ---------------- shot 2: two roles and a door, start to finish ---------------- */
@@ -221,23 +223,23 @@ async function record(workDir) {
     await pause(750);
     await page.keyboard.press('Enter');
     await waitPhase('play');
-    await caption('Play one role per take.');
+    await caption(page, 'Play one role per take.');
     await pause(350);
     await press(duet.solution[0]);
     await page.waitForSelector('.card-take');
-    await noCaption();
+    await noCaption(page);
     await pause(1100);
     await page.keyboard.press('Enter');
     await waitPhase('play');
     mark('take2');
-    await caption('Every earlier take replays beside you.');
+    await caption(page, 'Every earlier take replays beside you.');
     await pause(500);
     await press(duet.solution[1]);
     assert.equal((await state()).status, 'solved', 'the two-role scene is solved by its stored solution');
     await waitPhase('opening');
-    await caption('Then it all plays on opening night.');
+    await caption(page, 'Then it all plays on opening night.');
     await waitPhase('result');
-    await noCaption();
+    await noCaption(page);
     await pause(1000);
     mark('duetEnd');
 
@@ -252,7 +254,7 @@ async function record(workDir) {
       await waitPhase('play');
     });
     mark('props');
-    await caption('A crate holds a plate down for you.');
+    await caption(page, 'A crate holds a plate down for you.');
     await pause(600);
     await press(lastScript.slice(skip), 400);
     assert.equal((await state()).status, 'solved', 'the crate-and-door scene is solved by its stored solution');
@@ -268,7 +270,7 @@ async function record(workDir) {
       if (!(await state()).showPaths) await page.keyboard.press('g');
     });
     mark('tapes');
-    await caption("Their tapes can't be re-recorded. Get in their way.");
+    await caption(page, "Their tapes can't be re-recorded. Get in their way.");
     await pause(1100);
     for (let role = taped; role < roles(tapes); role += 1) {
       await press(tapes.solution[role], 450);
@@ -287,7 +289,7 @@ async function record(workDir) {
     await pause(500);
     await page.keyboard.press('Enter');
     await waitPhase('result');
-    await noCaption();
+    await noCaption(page);
     await pause(800);
 
     /* ---------------- shot 5: the curtain call ---------------- */
@@ -305,7 +307,7 @@ async function record(workDir) {
       await pause(1100);
       // The closing caption sits exactly over the finale's Skip button, which a trailer has no use for.
       const button = await page.locator('#btn-finale').boundingBox();
-      await caption('Chorus of One: play free in your browser', Math.floor(button.y) - 3, Math.ceil(button.height) + 6);
+      await caption(page, 'Chorus of One: play free in your browser', Math.floor(button.y) - 3, Math.ceil(button.height) + 6);
     });
     mark('finale');
     await pause(2700);
@@ -383,7 +385,10 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// tools/gameplay.mjs borrows the helpers above.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

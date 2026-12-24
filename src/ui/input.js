@@ -8,8 +8,9 @@ const INTERACTIVE = 'button, a, input, select, textarea, summary, [role="button"
 
 /**
  * @param {object} options
- * @param {(command: string, source: 'keyboard'|'touch'|'mouse', repeat?: boolean) => void} options.onCommand
- *   repeat is true for the auto-repeat of a held key (only undo repeats)
+ * @param {(command: string, source: 'keyboard'|'touch'|'mouse', repeat?: boolean, at?: number) => void} options.onCommand
+ *   repeat is true for the auto-repeat of a held key (only undo repeats); at is when the key
+ *   went down, on the clock of performance.now()
  * @param {() => boolean} options.isBlocked true while a dialog is open
  */
 export function attachKeyboard({ onCommand, isBlocked }) {
@@ -28,7 +29,7 @@ export function attachKeyboard({ onCommand, isBlocked }) {
       return;
     }
     event.preventDefault();
-    onCommand(command, 'keyboard', Boolean(event.repeat));
+    onCommand(command, 'keyboard', Boolean(event.repeat), event.timeStamp);
   };
   window.addEventListener('keydown', handler);
   return () => window.removeEventListener('keydown', handler);
@@ -38,7 +39,8 @@ export function attachKeyboard({ onCommand, isBlocked }) {
  * Swipe on the stage to move, tap to wait. A mouse may drag to move, but a mouse click
  * is not a wait.
  * @param {HTMLElement} element
- * @param {(command: string, source: 'touch'|'mouse') => void} onCommand
+ * @param {(command: string, source: 'touch'|'mouse', at: number) => void} onCommand
+ *   at is the moment the gesture was meant for: a tap when the finger lands, a swipe halfway
  */
 export function attachStagePointer(element, onCommand) {
   let start = null;
@@ -54,13 +56,14 @@ export function attachStagePointer(element, onCommand) {
   const up = (event) => {
     if (!start || start.id !== event.pointerId) return;
     const gesture = swipeDirection(event.clientX - start.x, event.clientY - start.y, event.timeStamp - start.t);
+    const at = gesture === 'W' ? start.t : (start.t + event.timeStamp) / 2;
     start = null;
     if (!gesture) return;
     event.preventDefault();
     // A tap is reported as 'tap': the flow decides what it means (a touch tap waits a
     // beat during play; a mouse click never does; both only skip cards that play by
     // themselves).
-    onCommand(gesture === 'W' ? 'tap' : gesture, event.pointerType === 'mouse' ? 'mouse' : 'touch');
+    onCommand(gesture === 'W' ? 'tap' : gesture, event.pointerType === 'mouse' ? 'mouse' : 'touch', at);
   };
   const cancel = () => {
     start = null;

@@ -1,0 +1,115 @@
+/** "Play in tempo": the pulse and how a press is judged against it (src/ui/tempo.js). */
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createPulse, streakOf, verdict, windowFor } from '../src/ui/tempo.js';
+
+const started = (at = 1000, period = 600) => {
+  const pulse = createPulse();
+  pulse.start(at, period);
+  return pulse;
+};
+const marks = (text) => [...text].map((c) => ({ i: { mark: 'in' }, o: { mark: 'off' }, f: { mark: 'free' } })[c] ?? null);
+
+describe('the pulse', () => {
+  test('nothing is judged while no pulse runs', () => {
+    const pulse = createPulse();
+    assert.equal(pulse.running, false);
+    assert.equal(pulse.press(500), null);
+    assert.equal(pulse.level(500), 0);
+    assert.equal(pulse.glow(500), 0);
+    pulse.start(0, 600);
+    assert.equal(pulse.running, true);
+    pulse.stop();
+    assert.equal(pulse.press(600), null);
+  });
+
+  test('the window is 120 ms either side at 100 beats a minute and grows with the beat', () => {
+    assert.equal(windowFor(600), 120);
+    assert.equal(windowFor(500), 100);
+    for (const [late, mark] of [[0, 'in'], [115, 'in'], [-115, 'in'], [125, 'free'], [-125, 'free']]) {
+      assert.equal(started().press(1600 + late).mark, mark, `${late} ms`);
+    }
+  });
+
+  test('a steady player is in time, beat after beat, and knows how late each press was', () => {
+    const pulse = started();
+    assert.deepEqual(pulse.press(1640), { mark: 'in', off: 40 });
+    for (let i = 2; i < 12; i += 1) assert.equal(pulse.press(1000 + i * 600 + (i % 2 ? 50 : -50)).mark, 'in');
+  });
+
+  test('a press between two ticks is off, and the pulse does not move for it', () => {
+    const pulse = started();
+    pulse.press(1600);
+    assert.equal(pulse.press(1900).mark, 'off');
+    assert.equal(pulse.press(2200).mark, 'in');
+  });
+
+  test('one press for a tick: mashing the keys does not keep time', () => {
+    const pulse = started();
+    const got = [];
+    for (let at = 1600; at < 1600 + 600 * 4; at += 60) got.push(pulse.press(at).mark);
+    assert.ok(got.filter((m) => m === 'in').length <= 5, got.join(' '));
+    assert.ok(got.filter((m) => m === 'off').length > 30);
+  });
+
+  test('thinking is free: after a pause a press off the pulse starts it again from there', () => {
+    const pulse = started();
+    pulse.press(1600);
+    assert.deepEqual(pulse.press(9850), { mark: 'free', off: 0 });
+    assert.equal(pulse.press(10450).mark, 'in', 'the next beat is counted from the way back in');
+    pulse.press(11050);
+    assert.equal(pulse.press(11050 + 600 * 5).mark, 'in', 'coming back on the pulse counts');
+  });
+
+  test('every second tick is still in time, and three beats of rest are a pause', () => {
+    const pulse = started();
+    pulse.press(1600);
+    assert.equal(pulse.press(2800).mark, 'in');
+    assert.equal(pulse.press(2800 + 900).mark, 'off', 'one and a half beats later is not a pause');
+    assert.equal(pulse.press(3700 + 1800).mark, 'free', 'three beats later is');
+  });
+
+  test('a steady lag wears off, because the pulse leans towards the player', () => {
+    const pulse = started();
+    let off = 0;
+    for (let i = 1; i <= 20; i += 1) off = pulse.press(1000 + i * 600 + 90).off;
+    assert.ok(off < 10, `${off} ms left of 90`);
+  });
+
+  test('ticks: the next one, how loud and how bright', () => {
+    const pulse = started();
+    assert.equal(pulse.next(1000), 1600);
+    assert.equal(pulse.next(1599), 1600);
+    assert.equal(pulse.next(1601), 2200);
+    assert.equal(pulse.level(1000 + 600 * 4), 1, 'full for four beats without a press');
+    assert.equal(pulse.level(1000 + 600 * 6), 0.5);
+    assert.equal(pulse.level(1000 + 600 * 8), 0, 'silent after eight');
+    pulse.press(6400);
+    assert.equal(pulse.level(6400), 1, 'and back with the next press');
+    assert.equal(pulse.glow(6400), 1);
+    assert.ok(pulse.glow(6700) < 0.2);
+    assert.equal(pulse.glow(6900), 0);
+  });
+});
+
+describe('judging a performance', () => {
+  test('the running count: back to the last beat that was off, across pauses', () => {
+    assert.equal(streakOf([]), 0);
+    assert.equal(streakOf(marks('iii')), 3);
+    assert.equal(streakOf(marks('ioifi')), 2);
+    assert.equal(streakOf(marks('iio')), 0);
+    assert.equal(streakOf(marks('ii-')), 2, 'a beat that Hold filled in is not judged');
+  });
+
+  test('four of five judged beats earn the mark; pauses are left out', () => {
+    assert.deepEqual(verdict(marks('iiiio'), 5), { inTime: 4, judged: 5, earned: true });
+    assert.equal(verdict(marks('iiioo'), 5).earned, false);
+    assert.deepEqual(verdict(marks('fiiffi'), 6), { inTime: 3, judged: 3, earned: true });
+  });
+
+  test('a scene played with a pause before nearly every beat has no tempo to judge', () => {
+    assert.equal(verdict(marks('fffffi'), 6).earned, false);
+    assert.equal(verdict(marks('ffff'), 4), null);
+    assert.equal(verdict(marks('----'), 4), null);
+  });
+});

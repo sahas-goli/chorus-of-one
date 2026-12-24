@@ -343,9 +343,10 @@ describe('audio', () => {
   const SOUNDS = ['step', 'echoStep', 'wait', 'bump', 'flub', 'push', 'plate', 'doorOpen', 'doorClose', 'curtain', 'clapper', 'undo', 'ui', 'stuck', 'mark', 'ribbon', 'applause', 'fanfare', 'overture'];
 
   function fakeAudioContext(log) {
-    const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {} });
+    const param = () => ({ value: 0, setValueCurveAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {} });
     const node = (kind) => ({
-      kind, type: '', loop: false, buffer: null, frequency: param(), gain: param(), Q: param(),
+      kind, type: '', loop: false, buffer: null, frequency: param(), gain: param(), Q: param(), detune: param(), pan: param(), delayTime: param(),
+      threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), setPeriodicWave() {},
       connect(next) { return next; },
       start() { log.push(kind); },
       stop() {},
@@ -362,7 +363,14 @@ describe('audio', () => {
       createOscillator() { return node('osc'); }
       createBiquadFilter() { return node('filter'); }
       createBufferSource() { return node('noise'); }
-      createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+      createBuffer(channels, length) { return { length, getChannelData: () => new Float32Array(length) }; }
+      createPeriodicWave() { return {}; }
+      createDynamicsCompressor() { return node('limiter'); }
+      createWaveShaper() { return node('shaper'); }
+      createConvolver() { return node('room'); }
+      createStereoPanner() { return node('pan'); }
+      createDelay() { return node('delay'); }
+      suspend() { this.state = 'suspended'; return Promise.resolve(); }
     };
   }
 
@@ -442,6 +450,96 @@ describe('audio', () => {
     audio.unlock({ type: 'keydown', key: 'Enter' });
     assert.equal(made, 1, 'one context, however many gestures');
     delete globalThis.AudioContext;
+  });
+
+  describe('the band', () => {
+    const note = { part: 'clarinet', voice: 'clarinet', midi: 72, at: 0, len: 0.4, vel: 0.5 };
+    const drum = { part: 'pluck', voice: 'pluck', midi: 48, at: 0, len: 0.4, vel: 0.5 };
+    const setup = (options) => {
+      const log = [];
+      globalThis.AudioContext = fakeAudioContext(log);
+      const audio = createAudio(options);
+      audio.unlock();
+      return { log, audio };
+    };
+
+    test('notes sound on every instrument, and not when the music is off or muted', () => {
+      const { log, audio } = setup();
+      for (const part of ['clarinet', 'pluck', 'celesta', 'horn', 'pit', 'brush', 'harp', 'tick']) {
+        const before = log.length;
+        audio.notes([{ ...note, part, voice: part }]);
+        assert.ok(log.length > before, part);
+      }
+      audio.notes([{ ...note, tape: true, bend: -3 }, drum], { beat: 0, pace: 380 });
+      audio.setOn('music', false);
+      const quiet = log.length;
+      audio.notes([note]);
+      assert.equal(log.length, quiet);
+      audio.play('step');
+      assert.ok(log.length > quiet, 'the effects have a switch of their own');
+      audio.setOn('effects', false);
+      const none = log.length;
+      audio.play('step');
+      assert.equal(log.length, none);
+      audio.setOn('music', true);
+      audio.notes([note]);
+      assert.ok(log.length > none);
+      delete globalThis.AudioContext;
+    });
+
+    test('holding a key down never piles notes up', () => {
+      const { log, audio } = setup();
+      for (let i = 0; i < 400; i += 1) audio.notes([{ ...drum, vel: 0.3, voice: `voice ${i}` }]);
+      assert.ok(log.length <= 40, `${log.length} notes started at one moment`);
+      delete globalThis.AudioContext;
+    });
+
+    test('the tick of the pulse is heard with either switch on', () => {
+      const { log, audio } = setup({ music: false });
+      audio.tick(performance.now() + 100, 1, true);
+      assert.equal(log.length > 0, true);
+      audio.setOn('effects', false);
+      const none = log.length;
+      audio.tick(performance.now() + 100, 1, false);
+      assert.equal(log.length, none);
+      delete globalThis.AudioContext;
+    });
+
+    test('a piece asked for before the first gesture waits for it, and stops when told', (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const log = [];
+      globalThis.AudioContext = fakeAudioContext(log);
+      const audio = createAudio();
+      audio.piece('title');
+      t.mock.timers.tick(2000);
+      assert.equal(log.length, 0);
+      audio.unlock();
+      t.mock.timers.tick(400);
+      assert.ok(log.length > 0);
+      audio.piece(null);
+      const stopped = log.length;
+      t.mock.timers.tick(3000);
+      assert.equal(log.length, stopped);
+      audio.piece('curtain');
+      assert.ok(log.length > stopped, 'and once sound runs, a piece begins at once');
+      audio.piece(null);
+      audio.hush();
+      delete globalThis.AudioContext;
+    });
+
+    test('a hidden tab is suspended and wakes up again', () => {
+      let context;
+      const Ctx = fakeAudioContext([]);
+      globalThis.AudioContext = class extends Ctx { constructor() { super(); context = this; } };
+      const audio = createAudio();
+      assert.doesNotThrow(() => audio.setHidden(true), 'before there is any sound');
+      audio.unlock();
+      audio.setHidden(true);
+      assert.equal(context.state, 'suspended');
+      audio.setHidden(false);
+      assert.equal(context.state, 'running');
+      delete globalThis.AudioContext;
+    });
   });
 
   test('a sound that throws never breaks the game', () => {

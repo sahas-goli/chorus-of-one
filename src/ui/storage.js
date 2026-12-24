@@ -15,11 +15,12 @@ const RENAMED_SINCE_V1 = Object.freeze({ a3s8: 'a3s10' });
 
 /**
  * @returns {{version: number,
- *   solved: Record<string, {clean: boolean, improv: boolean, brisk: boolean, steps: number|null}>,
+ *   solved: Record<string, {clean: boolean, improv: boolean, brisk: boolean, steps: number|null, inTime?: true}>,
  *   progress: {id: string, recorded: string[], live: string, amend?: number, pending?: string}|null,
  *   skipped: Record<string, true>,
  *   help: Record<string, {fails: number, shown: number}>,
- *   settings: {muted: boolean, reducedMotion: boolean|null, unlockAll: boolean, seenControls: boolean}}}
+ *   settings: {muted: boolean, music: boolean, effects: boolean, tempo: boolean,
+ *     reducedMotion: boolean|null, unlockAll: boolean, seenControls: boolean}}}
  */
 export function defaultSave() {
   return {
@@ -30,7 +31,7 @@ export function defaultSave() {
     skipped: {},
     // Failed curtains and nudges already shown, per scene that is not solved yet.
     help: {},
-    settings: { muted: false, reducedMotion: null, unlockAll: false, seenControls: false },
+    settings: { muted: false, music: true, effects: true, tempo: false, reducedMotion: null, unlockAll: false, seenControls: false },
   };
 }
 
@@ -81,6 +82,7 @@ export function parseSave(text, ids) {
         brisk: bool(entry.brisk, false),
         steps: Number.isInteger(entry.steps) && entry.steps >= 0 ? entry.steps : null,
       };
+      if (entry.inTime === true) save.solved[id].inTime = true;
     }
   }
   if (raw.skipped && typeof raw.skipped === 'object' && !Array.isArray(raw.skipped)) {
@@ -102,6 +104,9 @@ export function parseSave(text, ids) {
   if (raw.settings && typeof raw.settings === 'object') {
     const s = raw.settings;
     save.settings.muted = bool(s.muted, false);
+    save.settings.music = bool(s.music, true);
+    save.settings.effects = bool(s.effects, true);
+    save.settings.tempo = bool(s.tempo, false);
     save.settings.reducedMotion = typeof s.reducedMotion === 'boolean' ? s.reducedMotion : null;
     save.settings.unlockAll = bool(s.unlockAll, false);
     save.settings.seenControls = bool(s.seenControls, false);
@@ -134,6 +139,8 @@ export function recordSolve(save, id, ribbons, steps = null) {
     brisk: old.brisk || Boolean(ribbons?.brisk),
     steps: best,
   };
+  // The mark of "Play in tempo" is kept beside the ribbons and is not counted with them.
+  if (old.inTime || ribbons?.inTime) entry.inTime = true;
   const { [id]: _skip, ...skipped } = save.skipped ?? {};
   const { [id]: _help, ...help } = save.help ?? {};
   return { ...save, solved: { ...save.solved, [id]: entry }, skipped, help };

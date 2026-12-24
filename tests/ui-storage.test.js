@@ -207,3 +207,22 @@ test('failed curtains and shown nudges are saved per scene and read back with ca
   assert.deepEqual(setHelp({ ...defaultSave(), help: undefined }, 'a', null).help, { a: { fails: 0, shown: 0 } });
   assert.deepEqual(recordSkip({ ...defaultSave(), skipped: undefined }, 'a').skipped, { a: true });
 });
+
+test('music, effects and tempo are settings; a save from before them has music and effects on and tempo off', () => {
+  const old = parseSave(JSON.stringify({ version: 2, solved: {}, settings: { muted: true } })).settings;
+  assert.deepEqual([old.muted, old.music, old.effects, old.tempo], [true, true, true, false]);
+  const save = defaultSave();
+  Object.assign(save.settings, { music: false, effects: false, tempo: true });
+  assert.deepEqual(parseSave(serialiseSave(save)).settings, save.settings);
+  assert.equal(parseSave('{"version":2,"settings":{"music":"no","tempo":1}}').settings.music, true);
+});
+
+test('the mark for a scene played in time is kept beside the ribbons and never counted with them', () => {
+  const plain = recordSolve(defaultSave(), 'a1s1', { clean: true, brisk: false }, 5);
+  assert.equal('inTime' in plain.solved.a1s1, false);
+  const timed = recordSolve(plain, 'a1s1', { clean: true, inTime: true }, 5);
+  assert.equal(timed.solved.a1s1.inTime, true);
+  assert.equal(recordSolve(timed, 'a1s1', { clean: true }, 5).solved.a1s1.inTime, true, 'a later plain run does not take it away');
+  assert.deepEqual(parseSave(serialiseSave(timed)).solved, timed.solved);
+  assert.deepEqual(progressSummary(timed, [{ id: 'a1s1', par: 5 }]), progressSummary(plain, [{ id: 'a1s1', par: 5 }]));
+});

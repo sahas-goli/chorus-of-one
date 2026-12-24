@@ -10,9 +10,15 @@ import { PlayFlow, SO_FAR_TOAST_MS, listLetters } from './flow.js';
 import { BLOCKED_RULE, actCardFor, beatTrackModel, countPart, escapeHtml, hintFor, nudgesOf, placeClear, sceneLabel, statusLine } from './model.js';
 import { roleStyle } from './theme.js';
 import { ICONS, rosette } from './icons.js';
+import { pulseOf } from './score.js';
+import { createPulse } from './tempo.js';
 
 const ACTION_WORDS = { U: 'up', D: 'down', L: 'left', R: 'right', W: 'wait' };
 const $ = (id) => document.getElementById(id);
+/** A tick of the pulse is handed to the sound this long before it is due, in ms. */
+const TICK_AHEAD = 140;
+/** How long the footlights flare after a beat in time, in ms. */
+const FLARE_MS = 420;
 
 export class PlayScreen {
   /**
@@ -20,7 +26,7 @@ export class PlayScreen {
    * @param {object[]} deps.defs level definitions, in play order (for `hint`)
    * @param {object[]} deps.levels the same scenes, parsed
    * @param {object} deps.audio
-   * @param {() => {reduced: boolean, seenControls: boolean}} deps.getSettings
+   * @param {() => {reduced: boolean, seenControls: boolean, tempo: boolean}} deps.getSettings
    * @param {(index: number, ribbons: object, steps: number) => void} deps.onSolved
    * @param {(index: number, progress: object|null) => void} deps.onProgress
    * @param {(index: number) => object|null} deps.getProgress saved rehearsal for a scene
@@ -57,13 +63,20 @@ export class PlayScreen {
     this.activeUntil = 0;
     this.lastDraw = -Infinity;
     this.dirty = true;
+    // "Play in tempo": the pulse, when the press being handled was made, the last tick that
+    // was handed to the sound, and the last beat that was in time. These run on the clock of
+    // the event timestamps, not on game time.
+    this.pulse = createPulse();
+    this.pressAt = 0;
+    this.tickedAt = -Infinity;
+    this.flareAt = -Infinity;
     this.clock = {
       now: () => this.now(),
       set: (fn, ms) => setTimeout(fn, ms),
       clear: (id) => clearTimeout(id),
     };
 
-    attachStagePointer(this.canvas, (command, source) => this.command(command, source));
+    attachStagePointer(this.canvas, (command, source, at) => this.command(command, source, false, at));
     for (const button of document.querySelectorAll('#screen-play [data-cmd]')) {
       const slot = button.querySelector('[data-icon]');
       if (slot) slot.innerHTML = ICONS[slot.dataset.icon];
@@ -71,7 +84,7 @@ export class PlayScreen {
         // A mouse or touch click should not leave focus on the button, or Space would
         // press it again instead of waiting a beat.
         if (event.detail > 0) button.blur();
-        this.command(button.dataset.cmd, event.detail > 0 ? 'pointer' : 'keyboard');
+        this.command(button.dataset.cmd, event.detail > 0 ? 'pointer' : 'keyboard', false, event.timeStamp);
       });
     }
     const onCardClick = (event) => {
@@ -156,6 +169,7 @@ export class PlayScreen {
     this.renderer.clearConfetti();
     this.renderer.resize();
     this.renderer.setLevel(this.level);
+    this.audio.setAct(this.level.act);
     if (fresh) this.onProgress(index, null);
     const saved = fresh ? null : this.getProgress(index);
     let actCard = act && !saved ? actCardFor(this.levels, index) : null;
@@ -179,6 +193,7 @@ export class PlayScreen {
       help: this.getHelp(index),
       isTouch: () => this.inputKind === 'touch',
       primer: this.primerFor(index),
+      pulse: () => (this.getSettings().tempo ? pulseOf(this.level.act) : null),
     });
     this.buildHud();
     this.flow.start();
@@ -200,6 +215,7 @@ export class PlayScreen {
   leave() {
     if (this.flow) this.flow.stop();
     this.flow = null;
+    this.audio.hush();
     this.setPaused(false);
     this.card(null);
   }
@@ -232,9 +248,11 @@ export class PlayScreen {
    * @param {string} command a flow command (see flow.js) or 'paths'
    * @param {string} [source] 'keyboard', 'touch', 'mouse' or 'pointer'
    * @param {boolean} [repeat] the press is the auto-repeat of a held key
+   * @param {number} [at] when the press was made, on the clock of performance.now()
    */
-  command(command, source = 'keyboard', repeat = false) {
+  command(command, source = 'keyboard', repeat = false, at = performance.now()) {
     if (!this.flow) return;
+    this.pressAt = at;
     this.audio.unlock();
     this.noteInput(source);
     if (command === 'paths') {
@@ -267,6 +285,23 @@ export class PlayScreen {
 
   sound(name, options) {
     this.audio.play(name, options);
+  }
+
+  /** The notes of a beat; `replay` places it in a replay that runs by itself (audio.js). */
+  music(notes, replay) {
+    this.audio.notes(notes, replay);
+    if (replay && this.getSettings().tempo) this.flareAt = performance.now();
+  }
+
+  hush() {
+    this.audio.hush();
+  }
+
+  /** How the press being played sat on the pulse, or null when none is running (tempo.js). */
+  judge() {
+    const timing = this.pulse.press(this.pressAt);
+    if (timing?.mark === 'in') this.flareAt = performance.now();
+    return timing;
   }
 
   curtain(to, dur) {
@@ -569,6 +604,7 @@ export class PlayScreen {
         </div>
         <ul class="awards${info.ribbons.length === 1 ? ' single' : ''}">${ribbons}</ul>
         <div class="result-actions">
+          ${info.tempo ? `<p class="tempo-mark ${info.tempo.earned ? 'earned' : 'missed'}">${ICONS.note}<b>In time</b><span class="sr-only">${info.tempo.earned ? ' mark earned.' : ' mark not earned.'}</span> <span class="award-note">${info.tempo.inTime} of ${info.tempo.judged}<span class="tempo-more"> beats on the pulse.${info.tempo.earned ? '' : ' The mark is for four out of five.'}</span></span></p>` : ''}
           <div class="card-buttons">
             <button class="btn btn-primary" type="button" data-act="next">${info.last ? 'Curtain call' : 'Next scene'}</button>
             <button class="btn" type="button" data-act="replay">Replay</button>
@@ -697,14 +733,15 @@ export class PlayScreen {
       rowEl.toggleAttribute('data-pick', canPick);
       row.cells.forEach((cell, b) => {
         const el = this.trackCells[r][b];
-        const cls = `cell k-${cell.kind}${cell.played ? ' played' : ''}${cell.now ? ' now' : ''}`;
+        const timing = hud.timing[r]?.[b]?.mark;
+        const cls = `cell k-${cell.kind}${cell.played ? ' played' : ''}${cell.now ? ' now' : ''}${timing === 'in' ? ' in-time' : ''}`;
         if (el.className !== cls) el.className = cls;
-        const key = `${cell.action ?? ''}${cell.kind}`;
+        const key = `${cell.action ?? ''}${cell.kind}${timing ?? ''}`;
         if (el.dataset.key !== key) {
           el.dataset.key = key;
           el.innerHTML = cell.action ? `${ICONS[cell.action]}${cell.kind === 'flub' ? '<span class="flub-badge" aria-hidden="true">!</span>' : ''}` : '';
           const what = cell.action ? ACTION_WORDS[cell.action] : 'empty';
-          const extra = cell.kind === 'flub' ? ', flubbed' : cell.kind === 'bump' ? ', blocked' : '';
+          const extra = `${cell.kind === 'flub' ? ', flubbed' : cell.kind === 'bump' ? ', blocked' : ''}${timing === 'in' ? ', in time' : ''}`;
           el.setAttribute('aria-label', `Beat ${b + 1}: ${what}${extra}`);
         }
       });
@@ -745,14 +782,47 @@ export class PlayScreen {
     $('btn-tapes').setAttribute('aria-pressed', String(hud.preview));
     $('btn-paths').setAttribute('aria-pressed', String(this.showPaths));
     this.canvas.setAttribute('aria-label', `The stage: ${level.width} by ${level.height} tiles. ${flow.session.state.actors.length} of ${level.roles} roles on stage. ${hud.marksCovered} of ${level.marks.length} marks covered.`);
+    const last = hud.timing[hud.role]?.at(-1)?.mark;
+    $('tempo-count').innerHTML = hud.streak ? `In time <b>${hud.streak}</b>` : last === 'off' ? 'Off the beat' : 'Move on the pulse';
     this.syncHints();
     this.dirty = true;
   }
 
   /* -------------------------------------------------------------- frame */
 
+  /**
+   * "Play in tempo": the pulse runs while a take is being played. It is seen in the
+   * footlights and heard as a tick, both on the clock of the player's presses.
+   */
+  framePulse() {
+    const { pulse } = this;
+    const now = performance.now();
+    const tempo = this.getSettings().tempo;
+    const playing = this.flow.phase === 'play' && this.session.status === 'playing' && this.pausedAt === null;
+    if (tempo && playing && !pulse.running) pulse.start(now, pulseOf(this.level.act));
+    else if (pulse.running && !(tempo && playing)) pulse.stop();
+    const count = $('tempo-count');
+    if (count.hidden === pulse.running) count.hidden = !pulse.running;
+    const level = pulse.level(now);
+    if (pulse.running) {
+      const due = pulse.next(now);
+      if (due - now < TICK_AHEAD && due - this.tickedAt > pulse.period / 2) {
+        this.tickedAt = due;
+        const beat = this.session.beat;
+        if (level > 0) this.audio.tick(due, level, (this.level.beats - 1 - beat) % 2 === 0);
+      }
+    }
+    const flare = tempo ? Math.max(0, 1 - (now - this.flareAt) / FLARE_MS) : 0;
+    // While nobody plays the lights keep a faint beat, so that the way back in is there to see.
+    const glow = Math.max(pulse.glow(now) * (0.25 + 0.35 * level), flare) * (this.reduced ? 0.5 : 1);
+    const lights = $('pulse');
+    const opacity = glow.toFixed(2);
+    if (lights.style.opacity !== opacity) lights.style.opacity = opacity;
+  }
+
   frame() {
     if (!this.flow || !this.level) return;
+    this.framePulse();
     const now = this.now();
     const resized = this.renderer.resize();
     // Draw every frame while something moves; otherwise a slow tick keeps the echo shimmer
