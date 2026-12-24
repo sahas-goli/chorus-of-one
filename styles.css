@@ -1132,7 +1132,8 @@ canvas.thumb { width: 100%; height: 64px; }
 .handoff-title.missed { color: #e3c3a4; }
 .handoff-line { margin: 2px 0 8px; font-size: 1.02rem; line-height: 1.3; text-wrap: balance; }
 .handoff-again { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 8px; }
-.result-bravo { margin: 0; font-size: 0.9rem; opacity: 0.85; }
+.result-bravo { margin: 0; color: var(--cream); font-size: 0.9rem; opacity: 0.85; }
+.result-bravo .result-summary { font-size: inherit; }
 .card-result.has-handoff .result-title { font-size: 1.9rem; }
 .card-result .handoff-mark .btn { min-height: 40px; padding: 0.2em 0.8em; font-size: 0.86rem; }
 .card-handoff { align-self: center; display: inline-flex; color: var(--gold-bright); }

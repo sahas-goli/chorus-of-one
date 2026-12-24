@@ -37,8 +37,9 @@ function boot({ defs, levels }) {
   let save = store.load(ids);
   const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const reduced = () => save.settings.reducedMotion ?? Boolean(motionQuery?.matches);
-  // A link with ?tempo=1 opens the game with "Play in tempo" switched on.
+  // A link with ?tempo=1 opens the game with "Play in tempo" switched on, ?tempo=0 with it off.
   if (params.get('tempo') === '1') save.settings.tempo = true;
+  if (params.get('tempo') === '0') save.settings.tempo = false;
   const audio = createAudio({ muted: save.settings.muted, music: save.settings.music, effects: save.settings.effects });
   const live = $('live');
   let screen = 'loading';

@@ -82,6 +82,8 @@ async function main() {
   const port = await freePort();
   const server = await startServer(port);
   const base = `http://localhost:${port}/index.html?test=1`;
+  // A first visit has "Play in tempo" on. The scenes as plain puzzles are tested with it off.
+  const plain = `${base}&tempo=0`;
   const problems = [];
   const browser = await chromium.launch();
   const watch = (page) => {
@@ -221,7 +223,7 @@ async function main() {
       const six = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
       const p6 = await six.newPage();
       watch(p6);
-      await p6.goto(base);
+      await p6.goto(plain);
       await p6.waitForSelector('#screen-title:not([hidden])');
       const live = (text) => p6.waitForFunction((want) => new RegExp(want).test(document.getElementById('live').textContent), text, { timeout: 5000 });
       const toast = (text) => p6.waitForFunction((want) => !document.getElementById('toast').hidden && new RegExp(want).test(document.getElementById('toast').textContent), text, { timeout: 5000 });
@@ -403,7 +405,7 @@ async function main() {
       const sixPhone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
       const m6 = await sixPhone.newPage();
       watch(m6);
-      await m6.goto(base);
+      await m6.goto(plain);
       await m6.waitForSelector('#screen-title:not([hidden])');
       // X04: on a phone the card covers neither the status line nor a row of the beat track,
       // the stage is still drawn at a size that can be read, and the way on can be pressed.
@@ -500,7 +502,7 @@ async function main() {
       const eight = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
       const p8 = await eight.newPage();
       watch(p8);
-      await p8.goto(base);
+      await p8.goto(plain);
       await p8.waitForSelector('#screen-title:not([hidden])');
       // Y03: jump, solve III-1, back to the title: the link is the way back into Act III.
       await p8.click('#btn-jump');
@@ -547,7 +549,7 @@ async function main() {
         const nine = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch });
         const p9 = await nine.newPage();
         watch(p9);
-        await p9.goto(base);
+        await p9.goto(plain);
         await p9.waitForSelector('#screen-title:not([hidden])');
         // Z02: in a scene with tapes the beat line has its final shape from the first beat,
         // so the count that appears on the fourth beat moves nothing.
@@ -605,7 +607,7 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     watch(page);
-    await page.goto(base);
+    await page.goto(plain);
     await page.waitForSelector('#screen-title:not([hidden])');
     // Escape is a key press but not a user activation: it must not wake the audio context
     // (Chromium would log "The AudioContext was not allowed to start").
@@ -1315,7 +1317,7 @@ async function main() {
     const calm = await browser.newContext({ viewport: { width: 1024, height: 720 }, reducedMotion: 'reduce' });
     const quiet = await calm.newPage();
     watch(quiet);
-    await quiet.goto(base);
+    await quiet.goto(plain);
     await quiet.waitForSelector('#screen-title:not([hidden])');
     await quiet.waitForFunction(() => window.__chorus.attract().still === true);
     await shot(quiet, 'title-reduced-motion');
@@ -1347,7 +1349,7 @@ async function main() {
     const phone = await browser.newContext({ viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
     const mobile = await phone.newPage();
     watch(mobile);
-    await mobile.goto(base);
+    await mobile.goto(plain);
     await mobile.waitForSelector('#screen-title:not([hidden])');
     await mobile.waitForFunction(() => window.__chorus.attract().beat >= 2, null, { timeout: 15000 });
     await shot(mobile, 'mobile-title');
@@ -1476,7 +1478,7 @@ async function main() {
     const tall = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
     const big = await tall.newPage();
     watch(big);
-    await big.goto(base);
+    await big.goto(plain);
     await big.waitForSelector('#screen-title:not([hidden])');
     await open(big, first);
     assert.equal(await big.locator('#hint-line').textContent(), first.hintTouch);
@@ -1550,7 +1552,7 @@ async function main() {
     const wide = await browser.newContext({ viewport: { width: 740, height: 360 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
     const land = await wide.newPage();
     watch(land);
-    await land.goto(base);
+    await land.goto(plain);
     await land.waitForSelector('#screen-title:not([hidden])');
     await land.waitForTimeout(1500);
     assert.ok(await land.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), 'F28: the landscape title does not scroll');
@@ -1621,7 +1623,7 @@ async function main() {
       await music.waitForSelector('#screen-title:not([hidden])');
       const size = `${options.viewport.width}x${options.viewport.height}`;
       const checked = (selector) => music.getAttribute(selector, 'aria-checked');
-      assert.equal(await checked('#btn-tempo'), 'false', 'tempo is off until it is asked for');
+      assert.equal(await checked('#btn-tempo'), 'true', 'tempo is on for a first visit');
       assert.ok(await reachable(music, '#btn-tempo'), `the tempo switch can be pressed at ${size}`);
       // Cold playtest: it is a button of the menu, right under Play and no narrower than it.
       const [playBox, tempoBox, scenesBox] = await Promise.all(['#btn-play', '#btn-tempo', '#btn-scenes'].map((sel) => music.locator(sel).boundingBox()));
@@ -1629,6 +1631,8 @@ async function main() {
       assert.ok(tempoBox.y >= playBox.y + playBox.height && tempoBox.y + tempoBox.height <= scenesBox.y, `it stands between Play and the other buttons at ${size}`);
       assert.ok(tempoBox.width >= playBox.width - 1 && tempoBox.height >= 44, `and is a full-size button at ${size}`);
       await music.focus('#btn-tempo');
+      await music.keyboard.press('Space');
+      assert.equal(await checked('#btn-tempo'), 'false', 'and can be switched off');
       await music.keyboard.press('Space');
       assert.equal(await checked('#btn-tempo'), 'true');
       await music.click('#btn-settings');
@@ -1686,19 +1690,19 @@ async function main() {
       await nextTake(page);
       await onPulse(page, def.solution[1], { [take.beat]: 190 });
       await waitPhase(page, 'result');
-      assert.match(await page.textContent('.handoff-mark.missed'), /late through the door \(beat \d+\)/, 'a handoff out of time says who and how');
+      assert.match(await page.textContent('.result-head:has(.handoff-title.missed)'), /late through the door \(beat \d+\)/, 'a handoff out of time says who and how');
       await page.waitForTimeout(1800); // until both ribbons are up
-      assert.ok(await reachable(page, '.handoff-mark button'), 'and the take can be recorded again from there');
+      assert.ok(await reachable(page, '.handoff-again button'), 'and the take can be recorded again from there');
       assert.ok(await reachable(page, '.card-result [data-act="next"]'));
       await shot(page, `handoff-missed-${name}`);
       // A busy machine may miss the pulse by itself; the card names the role again, and so on.
-      for (let tries = 0; tries < 4 && await page.locator('.handoff-mark.missed').count(); tries += 1) {
-        await page.click('.handoff-mark button');
+      for (let tries = 0; tries < 4 && await page.locator('.handoff-title.missed').count(); tries += 1) {
+        await page.click('.handoff-again button');
         await waitPhase(page, 'play');
         await onPulse(page, def.solution[(await state(page)).liveRole]);
         await waitPhase(page, 'result');
       }
-      assert.equal(await page.locator('.handoff-mark.earned').count(), 1, 'landed');
+      assert.equal(await page.locator('.handoff-title.earned').count(), 1, 'landed');
       assert.equal(await page.locator('.cell.hand-landed').count(), 2, 'with both of its cells lit');
       assert.ok(await page.isVisible(`.track-row:nth-child(${give.role + 1}) .hand-landed`));
       assert.equal(await page.evaluate((id) => window.__chorus.save().solved[id].handoff, def.id), true);

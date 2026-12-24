@@ -50,7 +50,7 @@ describe('fix 4: the result card in tempo', () => {
     const card = html(run.result());
     assert.match(card, /<h3 id="result-title" class="result-title handoff-title earned">.*Handoff landed<\/h3>/s);
     assert.match(card, /<p class="handoff-line">Role A put the plate down and Role B went through its door, both on the pulse\.<\/p>/);
-    assert.match(card, /<p class="result-summary result-bravo"><b>Bravo!<\/b>/);
+    assert.match(card, /<p class="result-bravo"><b>Bravo!<\/b> <span class="result-summary">/);
     assert.ok(card.indexOf('Handoff landed') < card.indexOf('Bravo!'));
     assert.match(card, /<button class="btn btn-primary" type="button" data-act="next">/);
     assert.doesNotMatch(card, /handoff-again/);

@@ -636,7 +636,7 @@ export class PlayScreen {
       ? `<h3 id="result-title" class="result-title handoff-title ${handoff.together ? 'earned' : 'missed'}">${ICONS.handoff}Handoff ${handoff.together ? 'landed' : 'missed'}</h3>
           <p class="handoff-line">${escapeHtml(handoff.line)}</p>
           ${again.length ? `<p class="handoff-again">${again.map(({ role, letter }, i) => `<button class="btn${i === 0 ? ' btn-primary' : ''}" type="button" data-act="amend${role}" title="The other takes are kept">Record ${letter} again</button>`).join('')}</p>` : ''}
-          <p class="result-summary result-bravo"><b>Bravo!</b> ${escapeHtml(info.summary)}</p>`
+          <p class="result-bravo"><b>Bravo!</b> <span class="result-summary">${escapeHtml(info.summary)}</span></p>`
       : `<h3 id="result-title" class="result-title">Bravo!</h3>
           <p class="result-summary">${escapeHtml(info.summary)}</p>`;
     return `<div class="card card-result${handoff ? ' has-handoff' : ''}" role="dialog" aria-labelledby="result-title">
