@@ -1,5 +1,5 @@
-// The cold review of the tempo fixes (docs/REVIEW_TEMPO_FIXES.md) and the cold Chroma judge of
-// Dec 23 (LANE_A.md): the idle level, a count beside moves that were not judged, the goal line
+// The cold review of the tempo fixes and the outside judge of
+// Dec 23: the idle level, a count beside moves that were not judged, the goal line
 // of a take that cannot land the handoff, a late press called late, the judge's off-beat
 // presses, and the card of a rehearsal restored at its second take.
 import { test, describe } from 'node:test';
@@ -128,7 +128,7 @@ describe('review finding 4: a late press is called late', () => {
   });
 });
 
-describe('the Chroma judge: playing off the beat on purpose is not in time', () => {
+describe('the outside judge: playing off the beat on purpose is not in time', () => {
   test('I-3, Role A at +300, +700, +2700, +3900 and +4000 ms after the card', () => {
     const pulse = createPulse();
     pulse.start(0, 600);
@@ -154,7 +154,7 @@ describe('the Chroma judge: playing off the beat on purpose is not in time', () 
   });
 });
 
-describe('the Chroma judge: a rehearsal restored at take 2', () => {
+describe('the outside judge: a rehearsal restored at take 2', () => {
   test('the card says the earlier take replays, and gives the goal of the second take', () => {
     const run = scene('a1s2', { saved: { recorded: ['WRWLL'], live: '' } });
     const card = run.host.cards.at(-1).info;
@@ -171,7 +171,7 @@ describe('the Chroma judge: a rehearsal restored at take 2', () => {
   });
 });
 
-describe('the Chroma judge: tempo is the default for a first visit', () => {
+describe('the outside judge: tempo is the default for a first visit', () => {
   test('no save, an unreadable save: tempo on; a saved setting, on or off, is kept', async () => {
     const { defaultSave, parseSave, serialiseSave } = await import('../src/ui/storage.js');
     assert.equal(defaultSave().settings.tempo, true);
