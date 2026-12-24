@@ -25,6 +25,7 @@ export const ICONS = {
   tape: svg('<circle cx="7" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7" cy="10" r="1.6" fill="currentColor"/><circle cx="17" cy="10" r="1.6" fill="currentColor"/><path d="M7 15h10M4 19.5h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
   paths: svg('<path d="M4 18h6V8h9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.5" stroke-linejoin="round"/><circle cx="4" cy="18" r="2.6" fill="currentColor"/><circle cx="19.5" cy="8" r="2.6" fill="currentColor"/>'),
   note: svg('<path d="M9 17.500V5l10-2v12.500" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round"/><ellipse cx="6.500" cy="17.500" rx="3.200" ry="2.600" fill="currentColor"/><ellipse cx="16.500" cy="15.500" rx="3.200" ry="2.600" fill="currentColor"/>'),
+  handoff: svg('<circle cx="8" cy="12" r="5.500" fill="none" stroke="currentColor" stroke-width="2.200"/><circle cx="16" cy="12" r="5.500" fill="none" stroke="currentColor" stroke-width="2.200"/>'),
   bang: svg('<path d="M10.400 3h3.200l-.6 11h-2z" fill="currentColor"/><circle cx="12" cy="18.500" r="2" fill="currentColor"/>'),
 };
 

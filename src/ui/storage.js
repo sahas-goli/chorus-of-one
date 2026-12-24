@@ -15,8 +15,8 @@ const RENAMED_SINCE_V1 = Object.freeze({ a3s8: 'a3s10' });
 
 /**
  * @returns {{version: number,
- *   solved: Record<string, {clean: boolean, improv: boolean, brisk: boolean, steps: number|null, inTime?: true}>,
- *   progress: {id: string, recorded: string[], live: string, amend?: number, pending?: string}|null,
+ *   solved: Record<string, {clean: boolean, improv: boolean, brisk: boolean, steps: number|null, inTime?: true, handoff?: true}>,
+ *   progress: {id: string, recorded: string[], live: string, amend?: number, pending?: string, marks?: object}|null,
  *   skipped: Record<string, true>,
  *   help: Record<string, {fails: number, shown: number}>,
  *   settings: {muted: boolean, music: boolean, effects: boolean, tempo: boolean,
@@ -38,6 +38,12 @@ export function defaultSave() {
 const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 const count = (value) => (Number.isInteger(value) && value > 0 ? Math.min(value, 999) : 0);
 
+/** How a take sat on the pulse, one mark or null for each action; none at all if the list does not fit. */
+function readMarks(raw, script) {
+  if (!Array.isArray(raw) || raw.length !== script.length) return Array(script.length).fill(null);
+  return raw.map((m) => (['in', 'off', 'free'].includes(m?.mark) && Number.isFinite(m.off) ? { mark: m.mark, off: m.off } : null));
+}
+
 function readProgress(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || typeof raw.live !== 'string') return null;
   if (!Array.isArray(raw.recorded) || raw.recorded.some((script) => typeof script !== 'string')) return null;
@@ -46,6 +52,13 @@ function readProgress(raw) {
   if (Number.isInteger(raw.amend) && raw.amend >= 0) progress.amend = raw.amend;
   // The unfinished take that was set aside for it, to be picked up again afterwards.
   if (typeof raw.pending === 'string' && raw.pending) progress.pending = raw.pending;
+  if (raw.marks && typeof raw.marks === 'object') {
+    progress.marks = {
+      recorded: progress.recorded.map((script, role) => readMarks(raw.marks.recorded?.[role], script)),
+      live: readMarks(raw.marks.live, progress.live),
+      pending: readMarks(raw.marks.pending, progress.pending ?? ''),
+    };
+  }
   return progress;
 }
 
@@ -76,6 +89,8 @@ export function parseSave(text, ids) {
       const entry = raw.solved[key];
       const id = current(key);
       if (!entry || typeof entry !== 'object' || !known(id) || id === '__proto__') continue;
+      // A solve says something about itself; an empty or foreign record is not one.
+      if (!['clean', 'improv', 'brisk', 'steps'].some((field) => Object.hasOwn(entry, field))) continue;
       save.solved[id] = {
         clean: bool(entry.clean, false),
         improv: bool(entry.improv, false),
@@ -83,6 +98,7 @@ export function parseSave(text, ids) {
         steps: Number.isInteger(entry.steps) && entry.steps >= 0 ? entry.steps : null,
       };
       if (entry.inTime === true) save.solved[id].inTime = true;
+      if (entry.handoff === true) save.solved[id].handoff = true;
     }
   }
   if (raw.skipped && typeof raw.skipped === 'object' && !Array.isArray(raw.skipped)) {
@@ -139,8 +155,9 @@ export function recordSolve(save, id, ribbons, steps = null) {
     brisk: old.brisk || Boolean(ribbons?.brisk),
     steps: best,
   };
-  // The mark of "Play in tempo" is kept beside the ribbons and is not counted with them.
+  // The marks of "Play in tempo" are kept beside the ribbons and are not counted with them.
   if (old.inTime || ribbons?.inTime) entry.inTime = true;
+  if (old.handoff || ribbons?.handoff) entry.handoff = true;
   const { [id]: _skip, ...skipped } = save.skipped ?? {};
   const { [id]: _help, ...help } = save.help ?? {};
   return { ...save, solved: { ...save.solved, [id]: entry }, skipped, help };
@@ -173,6 +190,7 @@ export function setProgress(save, id, progress) {
   const kept = { id, recorded: [...progress.recorded], live: progress.live };
   if (Number.isInteger(progress.amend)) kept.amend = progress.amend;
   if (typeof progress.pending === 'string' && progress.pending) kept.pending = progress.pending;
+  if (progress.marks) kept.marks = progress.marks;
   return { ...save, progress: kept };
 }
 

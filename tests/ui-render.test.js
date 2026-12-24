@@ -343,7 +343,7 @@ describe('audio', () => {
   const SOUNDS = ['step', 'echoStep', 'wait', 'bump', 'flub', 'push', 'plate', 'doorOpen', 'doorClose', 'curtain', 'clapper', 'undo', 'ui', 'stuck', 'mark', 'ribbon', 'applause', 'fanfare', 'overture'];
 
   function fakeAudioContext(log) {
-    const param = () => ({ value: 0, setValueCurveAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {} });
+    const param = () => ({ value: 0, setValueCurveAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
     const node = (kind) => ({
       kind, type: '', loop: false, buffer: null, frequency: param(), gain: param(), Q: param(), detune: param(), pan: param(), delayTime: param(),
       threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), setPeriodicWave() {},

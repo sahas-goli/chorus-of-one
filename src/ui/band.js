@@ -108,8 +108,10 @@ const MIX = {
   pit: [0.066, 0, 0.5], harp: [0.17, 0.22, 0.35], brush: [0.1, 0.05, 0.25], brass: [0.17, 0, 0.35],
   tick: [0.12, 0, 0.15],
 };
-/** With more notes than this at once the soft ones are left out. */
-const MOST = 28;
+/** With this many notes at once soft extras are left out: never a role's own note. */
+const MOST = 32;
+/** The time constant, in seconds, with which a note that is not in the new chord is let go: down to a hundredth in 23 ms. */
+const CLEAR = 0.005;
 
 /**
  * @param {BaseAudioContext} ctx
@@ -160,7 +162,8 @@ export function createBand(ctx, { dry, wet }) {
     const heat = ctx.createWaveShaper();
     heat.curve = Float32Array.from({ length: 513 }, (_, i) => Math.tanh(((i - 256) / 256) * 2.2) / 2.2);
     const delay = ctx.createDelay(0.05);
-    delay.delayTime.value = 0.012;
+    // Just more than the wow needs: a longer one would drag the old chord into the new.
+    delay.delayTime.value = 0.002;
     // 1.6 ms at 0.7 Hz bends the pitch by about 12 cents either way, 0.05 ms at 7 Hz by 4.
     for (const [rate, depth] of [[0.7, 0.0016], [7, 0.00005]]) {
       const lfo = ctx.createOscillator();
@@ -216,7 +219,7 @@ export function createBand(ctx, { dry, wet }) {
     const end = t + Math.min(natural, note.len + 0.25);
     src.start(t);
     src.stop(end);
-    return { src, cut, end };
+    return { src, cut, end, t, note };
   }
 
   function waveOf(part, spec) {
@@ -269,27 +272,49 @@ export function createBand(ctx, { dry, wet }) {
     const end = t + len + spec.release * 2.5;
     osc.start(t);
     osc.stop(end);
-    return { src: osc, cut, end };
+    return { src: osc, cut, end, t, note };
   }
 
   /** Lets a note go at `t`: too quick to blur the next one, too slow to click. */
   function release(held, t, fall = 0.014) {
+    if (held.t > t) {
+      // It has not begun, and never will.
+      held.cut.gain.setValueAtTime(0, t);
+      held.src.stop(t);
+      held.end = t;
+      return;
+    }
     if (held.end <= t + fall * 9) return;
+    // A struck note has a fall of its own to come, which would take over from this one.
+    held.cut.gain.cancelScheduledValues(t);
     held.cut.gain.setTargetAtTime(0, t, fall);
     held.end = t + fall * 9;
     held.src.stop(held.end);
   }
 
   return {
+    /** The notes that were asked for and have not ended, for the tests. */
+    get sounding() {
+      return sounding;
+    },
     /**
      * @param {object[]} notes from score.js
      * @param {number} start the context time of their beat
+     * @param {number[]} [chord] the pitch classes of the beat: whatever still sounds, or is
+     *   still to sound, and is not one of them is let go as the beat begins
      */
-    play(notes, start) {
+    play(notes, start, chord = null) {
       const now = ctx.currentTime;
       sounding = sounding.filter((held) => held.end > now);
+      if (chord) {
+        const turn = Math.max(now, start + Math.min(0, ...notes.map((note) => note.at)));
+        for (const held of sounding) {
+          const { part, midi, bend } = held.note;
+          if (part !== 'brush' && part !== 'tick' && (bend || !chord.includes(midi % 12))) release(held, turn, CLEAR);
+        }
+      }
       for (const note of notes) {
-        if (sounding.length >= MOST && note.vel < 0.5) continue;
+        if (sounding.length >= MOST && note.vel < 0.5 && (note.voice !== note.part || note.part === 'brush')) continue;
         const t = Math.max(now, start + note.at);
         const voice = note.tape ? `${note.voice} on tape` : note.voice;
         const before = voices.get(voice);
@@ -299,10 +324,14 @@ export function createBand(ctx, { dry, wet }) {
         sounding.push(held);
       }
     },
-    /** Everybody stops, softly: `fall` is a time constant in seconds. */
+    /** Everybody stops, softly: `fall` is a time constant in seconds. The pulse has its own `cancel`. */
     hush(fall = 0.03) {
-      for (const held of sounding) release(held, ctx.currentTime, fall);
+      for (const held of sounding) if (held.note.part !== 'tick') release(held, ctx.currentTime, fall);
       voices.clear();
+    },
+    /** Takes back the notes of an instrument that would begin after `t`. */
+    cancel(part, t) {
+      for (const held of sounding) if (held.note.part === part && held.t > t) release(held, t);
     },
   };
 }

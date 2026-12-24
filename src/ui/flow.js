@@ -18,7 +18,8 @@ import { createSession, replayFrames } from '../core/session.js';
 import { WAIT, countSteps, initialState, isDoorOpen, runTake, step } from '../core/sim.js';
 import { COLOURS, isDoor, tileAt } from '../core/level.js';
 import { MOVES, NUDGE_AFTER, helpOffer, runSummary } from './model.js';
-import { beatNotes, openingNotes } from './score.js';
+import { goalOf, handoffs, missesOf } from './handoff.js';
+import { beatNotes, chordAt, openingNotes } from './score.js';
 import { streakOf, verdict } from './tempo.js';
 import { DOOR_STYLES, roleStyle } from './theme.js';
 
@@ -48,6 +49,9 @@ function snapshotOf(session) {
   if (session.amending !== null) snapshot.amend = session.amending;
   // The unfinished take that is set aside while an earlier role is re-recorded.
   if (session.pending) snapshot.pending = session.pending;
+  // How the beats sat on the pulse, when there was one.
+  const { marks } = session;
+  if ([...marks.recorded, marks.live, marks.pending].some((take) => take.some(Boolean))) snapshot.marks = marks;
   return snapshot;
 }
 
@@ -90,6 +94,13 @@ export function openingPace(beats) {
   return Math.round(Math.min(380, Math.max(180, 5000 / Math.max(1, beats))));
 }
 export const REPLAY_PACE_MS = 400;
+/** A replay timer this late means that the page stood still: the beats that are left move back whole. */
+const STALL_MS = 60;
+/** What "Play in tempo" asks for in a scene that has a handoff (handoff.js), on its first card. */
+export const TEMPO_GOAL = {
+  door: 'Play as the lights pulse. Your goal is the handoff: one role steps on a plate, another goes through its door, both on the pulse.',
+  crate: 'Play as the lights pulse. Your goal is the handoff: one role pushes the crate, another pushes it on, both on the pulse.',
+};
 /** How long the final pose is left in view before the result card comes up. */
 export const POSE_MS = 1000;
 
@@ -283,9 +294,7 @@ export class PlayFlow {
     this.nudgeOpen = Boolean(nudgesOpen) && this.help.shown > 0;
     this.cardAt = null;
     this.routes = { key: null, paths: [] };
-    // How each beat sat on the pulse when it was last played that way, by role and by the
-    // script up to it. Undo, retakes and kept takes need no bookkeeping: a script knows its own.
-    this.timing = new Map();
+    this.goal = goalOf(level);
     this.session = createSession(level);
     this.restored = false;
     let restoredBack = null;
@@ -527,6 +536,12 @@ export class PlayFlow {
       notes.push(`Your earlier ${role === 1 ? 'take replays' : 'takes replay'} beside you.`);
     }
     if (first && this.primer) notes.push(this.primer);
+    let goal = null;
+    if (this.goal && this.pulse()) {
+      if (first) goal = TEMPO_GOAL[this.goal];
+      else if (this.goal === 'door' && handoffs(level, session.scripts).holds.length) goal = 'A ringed beat puts a plate down: go through its door on the pulse.';
+    }
+    if (goal) notes.push(goal);
     return {
       first,
       role,
@@ -539,6 +554,8 @@ export class PlayFlow {
       title: level.title,
       direction,
       notes,
+      // The one of the notes that is the goal of "Play in tempo".
+      goal,
       // Every take card waits for the player; only a scene's first card takes the whole screen.
       waits: true,
     };
@@ -680,14 +697,12 @@ export class PlayFlow {
     this.discarded = null;
     this.back = null;
     this.beatPassed();
-    const timing = this.host.judge?.() ?? null;
-    const key = `${session.liveRole}:${session.live}`;
-    if (timing) this.timing.set(key, timing);
-    else this.timing.delete(key);
+    session.note(this.host.judge?.() ?? null);
     const staged = this.staged(events);
     this.host.move(session.state, staged, this.tweenMs);
     this.playEvents(staged, session.liveRole, action, session.states[session.beat - 1], session.state);
     this.playNotes(staged, session.beat - 1);
+    this.noteHandoff(session.beat - 1);
     this.noteBlocked(events, session.states[session.beat - 1], session.state, session.beat);
     this.describeBeat(events, session.states[session.beat - 1], session.state);
     this.host.progress();
@@ -842,9 +857,9 @@ export class PlayFlow {
       toast = `Back to Role ${roleStyle(next.liveRole).letter}`;
     } else if (before.beat === 0 && before.liveRole > base) {
       // Undo across the take boundary: back to the last beat of the previous role.
-      const recorded = before.recorded;
+      const { recorded, marks } = before;
       const last = recorded.pop();
-      next = createSession(this.level, { recorded, live: last.slice(0, -1) });
+      next = createSession(this.level, { recorded, live: last.slice(0, -1), marks: { recorded: marks.recorded, live: marks.recorded.at(-1) } });
       crossed = true;
       this.discarded = null;
       toast = `Back to Role ${roleStyle(next.liveRole).letter}`;
@@ -863,8 +878,8 @@ export class PlayFlow {
 
   /**
    * Re-records one role and keeps every other take (PRD 4.4). Allowed while rehearsing, on
-   * the between-takes card and on the "not working yet" card, for any role that has a take
-   * and is not on tape. Undo straight afterwards puts everything back as it was.
+   * the between-takes card, on the "not working yet" card and, for a missed handoff, on the
+   * result card, for any role that has a take and is not on tape. Undo straight afterwards puts everything back as it was.
    * @param {number} role 0-based
    */
   amend(role) {
@@ -873,9 +888,13 @@ export class PlayFlow {
       return;
     }
     // (On a scene's first card a number only lifts the card: see command().)
-    if (!['play', 'interlude', 'stuck'].includes(this.phase) || role >= this.level.roles) return;
+    if (!['play', 'interlude', 'stuck', 'result'].includes(this.phase) || role >= this.level.roles) return;
     const session = this.session;
     const letter = roleStyle(role).letter;
+    if (this.phase === 'result' && role === session.liveRole) {
+      this.rehearse('retake');
+      return;
+    }
     if (role < session.locked) {
       this.refuse(`Role ${letter} is on tape and cannot be re-recorded`);
       return;
@@ -997,8 +1016,10 @@ export class PlayFlow {
     if (status === 'solved') {
       // A solved scene needs no nudge: it goes out of sight and comes back only if asked for.
       this.nudgeOpen = false;
-      const performance = this.performance();
-      this.host.solved(performance?.earned ? { ...session.ribbons, inTime: true } : session.ribbons, session.steps);
+      const marks = {};
+      if (this.performance()?.earned) marks.inTime = true;
+      if (this.handoff()?.together) marks.handoff = true;
+      this.host.solved({ ...session.ribbons, ...marks }, session.steps);
     }
     this.host.sync();
 
@@ -1132,18 +1153,19 @@ export class PlayFlow {
     const pace = this.pulse() ?? (again ? REPLAY_PACE_MS : openingPace(beats));
     const notes = openingNotes({
       act: this.level.act, events: replay.events, roles: this.level.roles, taped: this.level.given.length, pace,
-      timing: scripts.map((script, role) => this.timingOf(role, script)),
+      timing: scripts.map((_, role) => session.marksOf(role)),
+      rings: this.landed().map(({ give, take }) => ({ beat: take.beat, roles: [give.role, take.role] })),
     });
-    const began = this.clock.now();
+    let began = this.clock.now();
     for (let beat = 0; beat < beats; beat += 1) {
       if (this.run.skipping) break;
       this.host.move(replay.states[beat + 1], replay.events[beat], this.reduced ? 0 : Math.min(170, pace - 20));
       this.playEvents(replay.events[beat], -1, null, replay.states[beat], replay.states[beat + 1]);
-      this.host.music?.(notes[beat], { beat, pace });
+      const { triad, seventh } = chordAt(this.level.act, beat, beats);
+      this.host.music?.(notes[beat], { beat, pace }, [...triad, seventh]);
       this.playhead = beat + 1;
       this.host.sync();
-      // Counted from the first beat, so that late timers do not add up and drag the tempo.
-      yield Math.max(1, began + (beat + 1) * pace - this.clock.now());
+      began = yield* this.untilBeat(began, (beat + 1) * pace);
     }
     if (this.run.skipping) this.host.hush?.();
     this.host.snap(replay.states[replay.states.length - 1]);
@@ -1160,11 +1182,23 @@ export class PlayFlow {
     const card = this.resultCard(replay);
     this.host.card('result', card);
     const earned = card.ribbons.filter((r) => r.earned).map((r) => r.name);
-    this.host.announce(`Bravo! ${card.summary}. ${earned.length ? `Ribbon${earned.length > 1 ? 's' : ''}: ${earned.join(' and ')}.` : 'No ribbons this time.'}`);
+    this.host.announce(`Bravo! ${card.summary}. ${earned.length ? `Ribbon${earned.length > 1 ? 's' : ''}: ${earned.join(' and ')}.` : 'No ribbons this time.'}${card.handoff ? ` Handoff ${card.handoff.together ? 'landed' : 'missed'}: ${card.handoff.line}` : ''}`);
     for (let i = 0; i < card.ribbons.length; i += 1) {
       yield i === 0 ? 650 : 380;
       if (card.ribbons[i].earned) this.host.sound('ribbon', { index: i });
     }
+  }
+
+  /**
+   * Waits until `ms` after `began`. Counted from the first beat, so that late timers do not
+   * add up and drag the tempo; but after a stall the beats that were missed are not run
+   * through in one go: the replay goes on from where it stood.
+   * @returns the `began` to count from now on
+   */
+  *untilBeat(began, ms) {
+    yield Math.max(1, began + ms - this.clock.now());
+    const late = this.clock.now() - began - ms;
+    return late > STALL_MS && !this.run?.skipping ? began + late : began;
   }
 
   resultCard(replay) {
@@ -1184,19 +1218,73 @@ export class PlayFlow {
       ribbons: list,
       // "Play in tempo" has a mark of its own beside the ribbons; it is not one of them.
       tempo: this.performance(),
+      handoff: this.handoff(),
       last: this.isLast,
     };
   }
 
-  /** How each beat of a role's script sat on the pulse, or null for beats that were not judged. */
-  timingOf(role, script) {
-    return Array.from(script, (_, beat) => this.timing.get(`${role}:${script.slice(0, beat + 1)}`) ?? null);
-  }
-
   /** The run as a performance in tempo (tempo.js), or null when it was not played in tempo. */
   performance() {
-    const scripts = this.session.scripts.slice(this.session.locked);
-    return verdict(scripts.flatMap((script, i) => this.timingOf(i + this.session.locked, script)), countSteps(scripts));
+    const { session } = this;
+    const own = session.scripts.map((script, role) => ({ script, marks: session.marksOf(role) })).slice(session.locked);
+    return verdict(own.flatMap(({ marks }) => marks), own.map(({ script }) => script).join(''));
+  }
+
+  /** The handoffs of the takes as they stand that were landed together, up to a beat of the run. */
+  landed(beats = this.level.beats) {
+    if (!this.goal) return [];
+    const { session, level } = this;
+    return handoffs(level, session.scripts).pairs.filter((pair) => pair.take.beat < beats && !missesOf(level, pair, (role) => session.marksOf(role)).length);
+  }
+
+  /**
+   * How the solved run did at the scene's tempo goal: one handoff on the pulse is enough. When
+   * there is none, the one that came nearest is named, with who missed it and which role to
+   * record again. Null when the scene has no such goal or nothing was played to the pulse.
+   * @returns {{together: boolean, line: string, again: {role: number, letter: string}|null}|null}
+   */
+  handoff() {
+    const { session, level } = this;
+    const marksOf = (role) => session.marksOf(role);
+    if (!this.goal || !session.scripts.some((_, role) => marksOf(role).some(Boolean))) return null;
+    const { pairs } = handoffs(level, session.scripts);
+    if (!pairs.length) return null;
+    const best = pairs.map((pair) => ({ pair, misses: missesOf(level, pair, marksOf) })).reduce((a, b) => (b.misses.length < a.misses.length ? b : a));
+    const letters = [best.pair.give, best.pair.take].map(({ role }) => roleStyle(role).letter);
+    if (!best.misses.length) return { together: true, line: `Role ${letters[0]} and Role ${letters[1]}, together on the pulse.`, again: null };
+    const [{ role }] = best.misses;
+    return { together: false, line: `${best.misses.map(({ line }) => line).join('. ')}.`, again: { role, letter: roleStyle(role).letter } };
+  }
+
+  /** Says how a handoff went on the beat it was taken up. */
+  noteHandoff(beat) {
+    const { session, level } = this;
+    if (!this.goal || !this.pulse()) return;
+    const taken = handoffs(level, session.scripts).pairs.filter((pair) => pair.take.beat === beat);
+    if (!taken.length) return;
+    const misses = taken.map((pair) => missesOf(level, pair, (role) => session.marksOf(role)));
+    const clean = misses.findIndex((list) => !list.length);
+    if (clean >= 0) {
+      const { give, take } = taken[clean];
+      this.host.toast(`Handoff together: Role ${roleStyle(give.role).letter} and Role ${roleStyle(take.role).letter}`);
+    } else {
+      const [{ role, line }] = misses[0];
+      this.host.toast(`Handoff missed: ${line} · ${role === session.liveRole ? `${this.control('Z', 'Undo')} takes it back` : `re-record Role ${roleStyle(role).letter} to fix it`}`);
+    }
+    this.beatToast = true;
+    this.linger = 1;
+  }
+
+  /** The beats to mark on the track in tempo: "role/beat" to 'ring' (part of a handoff) or 'landed'. */
+  hands(beats) {
+    const marked = new Map();
+    if (!this.goal || !this.pulse() || this.mode === 'preview') return marked;
+    const { holds, pairs } = handoffs(this.level, this.session.scripts);
+    const key = ({ role, beat }) => `${role}/${beat}`;
+    for (const hold of holds) marked.set(key(hold), 'ring');
+    for (const pair of pairs) if (pair.take.beat < beats) for (const side of [pair.give, pair.take]) marked.set(key(side), 'ring');
+    for (const pair of this.landed(beats)) for (const side of [pair.give, pair.take]) marked.set(key(side), 'landed');
+    return marked;
   }
 
   /**
@@ -1232,18 +1320,19 @@ export class PlayFlow {
     this.host.toast(`Watching the tape${many ? 's' : ''} alone`);
     yield 350;
     const pace = this.reduced ? 260 : 320;
-    const began = this.clock.now();
+    let began = this.clock.now();
     for (let beat = 0; beat < solo.events.length; beat += 1) {
       if (this.run.skipping) break;
       this.host.move(solo.states[beat + 1], solo.events[beat], this.reduced ? 0 : 170);
       this.playEvents(solo.events[beat], -1, null, solo.states[beat], solo.states[beat + 1]);
       this.host.music?.(beatNotes({
         act: this.level.act, beat, beats: this.level.beats, ending: 'open', voices: this.voices(solo.events[beat], solo.states[beat].actors.length, -1),
-      }), { beat, pace });
+      }), { beat, pace }, chordAt(this.level.act, beat, this.level.beats, 'open').triad);
       this.playhead = beat + 1;
       this.host.sync();
-      yield Math.max(1, began + (beat + 1) * pace - this.clock.now());
+      began = yield* this.untilBeat(began, (beat + 1) * pace);
     }
+    if (this.run.skipping) this.host.hush?.();
     yield 800;
     this.mode = 'play';
     this.preview = null;
@@ -1290,22 +1379,23 @@ export class PlayFlow {
   }
 
   /** What each role on stage does on a beat, for the score. */
-  voices(events, roles, live, timing = () => null) {
+  voices(events, roles, live, timing = () => null, ringing = []) {
     return Array.from({ length: roles }, (_, role) => {
       const event = events.find((e) => e.role === role && ['move', 'bump', 'flub'].includes(e.type));
-      return { role, kind: event?.type ?? 'wait', action: event?.action ?? 'W', live: role === live, taped: role < this.level.given.length, timing: timing(role) };
+      return { role, kind: event?.type ?? 'wait', action: event?.action ?? 'W', live: role === live, taped: role < this.level.given.length, timing: timing(role), ring: ringing.includes(role) };
     });
   }
 
   /** The notes of a beat of the take in hand. The last one says how the take ends. */
   playNotes(events, beat, fast = false) {
     const session = this.session;
-    const scripts = session.scripts;
+    const { act, beats } = this.level;
+    const ending = session.status === 'solved' ? 'home' : session.canAdvance ? 'open' : 'hang';
+    const ringing = this.landed(beat + 1).filter(({ take }) => take.beat === beat).flatMap(({ give, take }) => [give.role, take.role]);
     this.host.music?.(beatNotes({
-      act: this.level.act, beat, beats: this.level.beats, fast,
-      ending: session.status === 'solved' ? 'home' : session.canAdvance ? 'open' : 'hang',
-      voices: this.voices(events, scripts.length, session.liveRole, (role) => this.timingOf(role, scripts[role].slice(0, beat + 1))[beat]?.mark ?? null),
-    }));
+      act, beat, beats, fast, ending,
+      voices: this.voices(events, session.scripts.length, session.liveRole, (role) => session.marksOf(role)[beat]?.mark ?? null, ringing),
+    }), null, chordAt(act, beat, beats, ending).triad);
   }
 
   /**
@@ -1526,7 +1616,7 @@ export class PlayFlow {
     const base = tapeSteps(level);
     const amending = session.amending;
     const mayAmend = !opening && !preview && ['play', 'interlude', 'stuck'].includes(this.phase);
-    const timing = preview ? [] : (opening ? this.replay.scripts : session.scripts).map((script, role) => (role < taped ? [] : this.timingOf(role, script)));
+    const timing = preview ? [] : session.scripts.map((_, role) => session.marksOf(role));
     return {
       opening,
       preview,
@@ -1536,6 +1626,7 @@ export class PlayFlow {
       amending,
       // "Play in tempo": how each beat sat on the pulse, by role, and the running count.
       timing,
+      hands: this.hands(opening ? this.playhead ?? 0 : session.beat),
       streak: streakOf(timing[session.liveRole] ?? []),
       amendable: Array.from({ length: level.roles }, (_, role) => mayAmend && session.canAmend(role)),
       role: session.liveRole,

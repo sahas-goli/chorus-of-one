@@ -188,7 +188,7 @@ async function record(workDir) {
       await pause(900);
       await page.keyboard.press('Enter');
       await waitPhase('play');
-      await say('Every move plays the next note of the role.');
+      await say('Each role is an instrument, each move a note.');
       await pause(700);
       await press(duet.solution[0]);
       await nextTake();
@@ -213,12 +213,12 @@ async function record(workDir) {
       await say('Play in tempo: move on the pulse.');
       await pressInTempo(dance.solution[0]);
       await nextTake();
-      await say('In time is a fuller note. Thinking is free.');
+      await say('The goal is the handoff: both roles on the pulse.');
       await pressInTempo(dance.solution[1]);
       assert.equal((await state()).status, 'solved', 'the scene of Act II is solved by its stored solution');
       await noCaption(page);
       await waitPhase('result');
-      assert.equal(await page.locator('.tempo-mark.earned').count(), 1, 'the recording earns the mark it shows');
+      assert.equal(await page.locator('.tempo-mark.earned').count(), 2, 'the recording earns the mark and the handoff it shows');
       await pause(2200);
     });
 

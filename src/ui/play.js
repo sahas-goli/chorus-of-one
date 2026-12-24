@@ -15,8 +15,8 @@ import { createPulse } from './tempo.js';
 
 const ACTION_WORDS = { U: 'up', D: 'down', L: 'left', R: 'right', W: 'wait' };
 const $ = (id) => document.getElementById(id);
-/** A tick of the pulse is handed to the sound this long before it is due, in ms. */
-const TICK_AHEAD = 140;
+/** The ticks of the pulse are handed to the sound this long before they are due, in ms, so that a late frame loses none. */
+const TICKS_AHEAD = 1500;
 /** How long the footlights flare after a beat in time, in ms. */
 const FLARE_MS = 420;
 
@@ -70,6 +70,7 @@ export class PlayScreen {
     this.pressAt = 0;
     this.tickedAt = -Infinity;
     this.flareAt = -Infinity;
+    this.tempoText = '';
     this.clock = {
       now: () => this.now(),
       set: (fn, ms) => setTimeout(fn, ms),
@@ -215,6 +216,7 @@ export class PlayScreen {
   leave() {
     if (this.flow) this.flow.stop();
     this.flow = null;
+    this.syncPulse();
     this.audio.hush();
     this.setPaused(false);
     this.card(null);
@@ -232,6 +234,7 @@ export class PlayScreen {
       this.flow?.resume();
       this.dirty = true;
     }
+    this.syncPulse();
   }
 
   /* ---------------------------------------------------------- commands */
@@ -287,9 +290,9 @@ export class PlayScreen {
     this.audio.play(name, options);
   }
 
-  /** The notes of a beat; `replay` places it in a replay that runs by itself (audio.js). */
-  music(notes, replay) {
-    this.audio.notes(notes, replay);
+  /** The notes of a beat and its chord; `replay` places it in a replay that runs by itself (audio.js). */
+  music(notes, replay, chord) {
+    this.audio.notes(notes, replay, chord);
     if (replay && this.getSettings().tempo) this.flareAt = performance.now();
   }
 
@@ -300,6 +303,11 @@ export class PlayScreen {
   /** How the press being played sat on the pulse, or null when none is running (tempo.js). */
   judge() {
     const timing = this.pulse.press(this.pressAt);
+    if (timing) {
+      // The pulse has leaned towards this press, or begins again from it: so do the ticks to come.
+      this.audio.cancelTicks(timing.mark === 'free' ? this.pressAt : this.pressAt + this.pulse.period / 2);
+      this.tickedAt = this.pressAt;
+    }
     if (timing?.mark === 'in') this.flareAt = performance.now();
     return timing;
   }
@@ -514,7 +522,7 @@ export class PlayScreen {
   takeCardHtml(info) {
     const style = roleStyle(info.role);
     const notes = info.notes
-      .map((note, i) => `<p class="slate-note${info.taped && info.first ? ' slate-tape' : ''}">${i === 0 && info.taped && info.first ? `<span class="tape-chip">${ICONS.tape}On tape</span> ` : ''}${escapeHtml(note)}</p>`)
+      .map((note, i) => `<p class="slate-note${note === info.goal ? ' slate-goal' : info.taped && info.first ? ' slate-tape' : ''}">${note === info.goal ? `${ICONS.handoff} ` : ''}${i === 0 && info.taped && info.first ? `<span class="tape-chip">${ICONS.tape}On tape</span> ` : ''}${escapeHtml(note)}</p>`)
       .join('');
     // Every take card says the same thing. Other game keys lift it too, but these always do.
     const prompt = info.waits
@@ -596,6 +604,8 @@ export class PlayScreen {
           <span class="award-note">${escapeHtml(r.note)}</span>
         </li>`)
       .join('');
+    const { tempo, handoff } = info;
+    const why = !tempo || tempo.earned ? '' : tempo.short ? ` Time ${tempo.short} more move${tempo.short === 1 ? '' : 's'} to qualify.` : ' The mark is for four out of five.';
     return `<div class="card card-result" role="dialog" aria-labelledby="result-title">
         <div class="result-head">
           <p class="card-eyebrow">${escapeHtml(info.label)} · ${escapeHtml(info.title)}</p>
@@ -604,7 +614,8 @@ export class PlayScreen {
         </div>
         <ul class="awards${info.ribbons.length === 1 ? ' single' : ''}">${ribbons}</ul>
         <div class="result-actions">
-          ${info.tempo ? `<p class="tempo-mark ${info.tempo.earned ? 'earned' : 'missed'}">${ICONS.note}<b>In time</b><span class="sr-only">${info.tempo.earned ? ' mark earned.' : ' mark not earned.'}</span> <span class="award-note">${info.tempo.inTime} of ${info.tempo.judged}<span class="tempo-more"> beats on the pulse.${info.tempo.earned ? '' : ' The mark is for four out of five.'}</span></span></p>` : ''}
+          ${tempo ? `<p class="tempo-mark ${tempo.earned ? 'earned' : 'missed'}">${ICONS.note}<b>In time</b><span class="sr-only">${tempo.earned ? ' mark earned.' : ' mark not earned.'}</span> <span class="award-note">${tempo.inTime} of ${tempo.judged}<span class="tempo-more"> beats on the pulse</span>.${why}</span></p>` : ''}
+          ${handoff ? `<p class="tempo-mark handoff-mark ${handoff.together ? 'earned' : 'missed'}">${ICONS.handoff}<b>Handoff</b><span class="sr-only">${handoff.together ? ' landed.' : ' missed.'}</span> <span class="award-note">${escapeHtml(handoff.line)}</span>${handoff.again ? ` <button class="btn" type="button" data-act="amend${handoff.again.role}" title="The other takes are kept">Record ${handoff.again.letter} again</button>` : ''}</p>` : ''}
           <div class="card-buttons">
             <button class="btn btn-primary" type="button" data-act="next">${info.last ? 'Curtain call' : 'Next scene'}</button>
             <button class="btn" type="button" data-act="replay">Replay</button>
@@ -734,14 +745,15 @@ export class PlayScreen {
       row.cells.forEach((cell, b) => {
         const el = this.trackCells[r][b];
         const timing = hud.timing[r]?.[b]?.mark;
-        const cls = `cell k-${cell.kind}${cell.played ? ' played' : ''}${cell.now ? ' now' : ''}${timing === 'in' ? ' in-time' : ''}`;
+        const hand = cell.action ? hud.hands.get(`${r}/${b}`) : undefined;
+        const cls = `cell k-${cell.kind}${cell.played ? ' played' : ''}${cell.now ? ' now' : ''}${timing === 'in' ? ' in-time' : ''}${hand ? ` hand-${hand}` : ''}`;
         if (el.className !== cls) el.className = cls;
-        const key = `${cell.action ?? ''}${cell.kind}${timing ?? ''}`;
+        const key = `${cell.action ?? ''}${cell.kind}${timing ?? ''}${hand ?? ''}`;
         if (el.dataset.key !== key) {
           el.dataset.key = key;
           el.innerHTML = cell.action ? `${ICONS[cell.action]}${cell.kind === 'flub' ? '<span class="flub-badge" aria-hidden="true">!</span>' : ''}` : '';
           const what = cell.action ? ACTION_WORDS[cell.action] : 'empty';
-          const extra = `${cell.kind === 'flub' ? ', flubbed' : cell.kind === 'bump' ? ', blocked' : ''}${timing === 'in' ? ', in time' : ''}`;
+          const extra = `${cell.kind === 'flub' ? ', flubbed' : cell.kind === 'bump' ? ', blocked' : ''}${timing === 'in' ? ', in time' : ''}${hand === 'landed' ? ', handoff together' : hand ? ', handoff' : ''}`;
           el.setAttribute('aria-label', `Beat ${b + 1}: ${what}${extra}`);
         }
       });
@@ -783,7 +795,8 @@ export class PlayScreen {
     $('btn-paths').setAttribute('aria-pressed', String(this.showPaths));
     this.canvas.setAttribute('aria-label', `The stage: ${level.width} by ${level.height} tiles. ${flow.session.state.actors.length} of ${level.roles} roles on stage. ${hud.marksCovered} of ${level.marks.length} marks covered.`);
     const last = hud.timing[hud.role]?.at(-1)?.mark;
-    $('tempo-count').innerHTML = hud.streak ? `In time <b>${hud.streak}</b>` : last === 'off' ? 'Off the beat' : 'Move on the pulse';
+    this.tempoText = hud.streak ? `In time <b>${hud.streak}</b>` : last === 'off' ? 'Off the beat' : 'Move on the pulse';
+    this.syncPulse();
     this.syncHints();
     this.dirty = true;
   }
@@ -791,25 +804,44 @@ export class PlayScreen {
   /* -------------------------------------------------------------- frame */
 
   /**
-   * "Play in tempo": the pulse runs while a take is being played. It is seen in the
-   * footlights and heard as a tick, both on the clock of the player's presses.
+   * "Play in tempo": the pulse runs while a take is being played. This is asked whenever
+   * that may have changed, and not only on the next frame, which a hidden page never draws.
    */
+  syncPulse() {
+    const { pulse } = this;
+    const playing = this.flow?.phase === 'play' && this.session.status === 'playing' && this.pausedAt === null && this.getSettings().tempo;
+    if (playing === pulse.running) return;
+    const now = performance.now();
+    if (playing) {
+      pulse.start(now, pulseOf(this.level.act));
+      this.tickedAt = now;
+    } else {
+      pulse.stop();
+      this.audio.cancelTicks(now);
+    }
+  }
+
+  /** The pulse is seen in the footlights and heard as a tick, both on the clock of the player's presses. */
   framePulse() {
+    this.syncPulse();
     const { pulse } = this;
     const now = performance.now();
-    const tempo = this.getSettings().tempo;
-    const playing = this.flow.phase === 'play' && this.session.status === 'playing' && this.pausedAt === null;
-    if (tempo && playing && !pulse.running) pulse.start(now, pulseOf(this.level.act));
-    else if (pulse.running && !(tempo && playing)) pulse.stop();
+    const { tempo } = this.getSettings();
     const count = $('tempo-count');
     if (count.hidden === pulse.running) count.hidden = !pulse.running;
     const level = pulse.level(now);
     if (pulse.running) {
-      const due = pulse.next(now);
-      if (due - now < TICK_AHEAD && due - this.tickedAt > pulse.period / 2) {
+      const next = pulse.next(now);
+      for (let due = pulse.next(Math.max(now, this.tickedAt + pulse.period / 2)); due < now + TICKS_AHEAD; due = pulse.next(due + pulse.period / 2)) {
         this.tickedAt = due;
-        const beat = this.session.beat;
-        if (level > 0) this.audio.tick(due, level, (this.level.beats - 1 - beat) % 2 === 0);
+        const beat = this.session.beat + Math.round((due - next) / pulse.period);
+        if (pulse.level(due) > 0) this.audio.tick(due, pulse.level(due), (this.level.beats - 1 - beat) % 2 === 0);
+      }
+      const counted = pulse.countIn(now);
+      const text = counted === null ? this.tempoText : `Count in${counted ? ` <b>${counted}</b>` : ''}`;
+      if (count.dataset.html !== text) {
+        count.dataset.html = text;
+        count.innerHTML = text;
       }
     }
     const flare = tempo ? Math.max(0, 1 - (now - this.flareAt) / FLARE_MS) : 0;

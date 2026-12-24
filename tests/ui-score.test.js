@@ -121,7 +121,8 @@ describe('a beat of rehearsal', () => {
 
   test('everybody on stage plays the last chord, waiting or not', () => {
     const notes = beatNotes({ ...base, beat: 7, fast: true, voices: [voice(0, { kind: 'wait' }), voice(1, { kind: 'wait', live: false })] });
-    assert.deepEqual(notes.map((n) => pc(n.midi)), [5, 5]);
+    assert.deepEqual(notes.filter((n) => n.part !== 'pit').map((n) => pc(n.midi)), [5, 5]);
+    assert.deepEqual(notes.filter((n) => n.part === 'pit').map((n) => pc(n.midi)).sort((a, b) => a - b), [0, 5, 9], 'the pit fills the chord, so one player hears it too');
     assert.ok(notes.every((n) => n.len > 1));
   });
 
@@ -308,7 +309,7 @@ describe('the phase machine and the band', () => {
     host.played.length = 0;
     for (const action of 'RWWWW') flow.command(action);
     assert.ok(parts(host.played[0]).includes('pluck') && parts(host.played[0]).includes('clarinet'));
-    assert.deepEqual(host.played[4].notes.map((n) => pc(n.midi)), [5, 5], 'the scene works: home');
+    assert.deepEqual(host.played[4].notes.filter((n) => n.part !== 'pit').map((n) => pc(n.midi)), [5, 5], 'the scene works: home');
     clock.advance(5000);
     const night = host.played.filter((p) => p.replay);
     assert.equal(night.length, 5);
@@ -321,7 +322,7 @@ describe('the phase machine and the band', () => {
     for (const action of 'RRRRW') flow.command(action);
     next();
     for (const action of 'WWWWW') flow.command(action);
-    assert.deepEqual([...new Set(host.played.at(-1).notes.map((n) => pc(n.midi)))], [2], 'the deceptive chord');
+    assert.deepEqual([...new Set(host.played.at(-1).notes.filter((n) => n.part !== 'pit').map((n) => pc(n.midi)))], [2], 'the deceptive chord');
     const before = host.hushed;
     flow.command('undo');
     assert.ok(host.hushed > before);
@@ -372,7 +373,7 @@ describe('the phase machine and the band', () => {
     assert.equal(host.ribbons.inTime, true);
     clock.advance(6000);
     assert.equal(host.card$.kind, 'result');
-    assert.deepEqual(host.card$.info.tempo, { inTime: 10, judged: 10, earned: true });
+    assert.deepEqual(host.card$.info.tempo, { inTime: 10, judged: 10, short: 0, earned: true });
     assert.equal(host.card$.info.ribbons.length, 2, 'it is not one of the ribbons');
     const night = host.played.filter((p) => p.replay);
     assert.equal(night[1].at - night[0].at, 600, 'opening night runs at the tempo of the takes');

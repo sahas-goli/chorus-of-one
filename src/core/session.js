@@ -48,6 +48,9 @@ export function replayFrames(level, scripts) {
   return { states, events, flubs, steps, solved, ribbons };
 }
 
+/** A take: its actions and, for each, what the caller noted about that beat (see `note`) or null. */
+const takeOf = (script, marks = []) => ({ script, marks: Array.from(script, (_, i) => marks[i] ?? null) });
+
 function checkSaved(level, recorded, live, amend, pending) {
   const amending = amend !== null;
   // While a role is being re-recorded every role may already have a script.
@@ -91,11 +94,13 @@ function checkSaved(level, recorded, live, amend, pending) {
  * live role's included (PRD 4.3).
  *
  * @param {Level} level
- * @param {{recorded?: string[], live?: string, amend?: number|null, pending?: string}} [saved]
+ * @param {{recorded?: string[], live?: string, amend?: number|null, pending?: string,
+ *   marks?: {recorded?: Array[], live?: Array, pending?: Array}}} [saved]
  *   full scripts of the roles already recorded (they must begin with the scene's taped
  *   scripts, `level.given`, which are also the default), the live role's actions so far,
  *   the role being amended, if one is (then `recorded` holds that role's earlier take and
- *   may hold a script for every role), and the unfinished take that was set aside for it
+ *   may hold a script for every role), and the unfinished take that was set aside for it;
+ *   `marks` are the notes that belong to those scripts, beat by beat
  * @returns {Session}
  */
 export function createSession(level, saved = {}) {
@@ -107,23 +112,27 @@ export function createSession(level, saved = {}) {
   /** The unfinished take of the next role, set aside while an earlier role is amended. */
   let pending = saved.pending ?? '';
   checkSaved(level, recorded, live, amend, pending);
+  recorded = recorded.map((script, role) => takeOf(script, saved.marks?.recorded?.[role]));
+  live = takeOf(live, saved.marks?.live);
+  pending = takeOf(pending, saved.marks?.pending);
 
-  /** Every script as it stands, in role order: the live one in its role's place. */
-  const scripts = () => (amend === null ? [...recorded, live] : recorded.map((script, role) => (role === amend ? live : script)));
+  /** Every take as it stands, in role order: the live one in its role's place. */
+  const takes = () => (amend === null ? [...recorded, live] : recorded.map((kept, role) => (role === amend ? live : kept)));
+  const scripts = () => takes().map(({ script }) => script);
   const liveRole = () => amend ?? recorded.length;
   const onStage = () => recorded.length + (amend === null ? 1 : 0);
   const run = () => runTake(level, scripts(), liveRole(), onStage() === level.roles);
   let take = run();
 
-  const setScripts = (nextRecorded, nextLive, nextAmend = amend, nextPending = pending) => {
+  const setTakes = (nextRecorded, nextLive, nextAmend = amend, nextPending = pending) => {
     recorded = nextRecorded;
     live = nextLive;
     amend = nextAmend;
-    pending = nextAmend === null ? '' : nextPending;
+    pending = nextAmend === null ? takeOf('') : nextPending;
     take = run();
   };
   const currentState = () => take.states[take.states.length - 1];
-  const atCurtain = () => live.length === level.beats;
+  const atCurtain = () => live.script.length === level.beats;
   const solved = () => atCurtain() && isSolved(level, currentState(), onStage());
   const status = () => {
     if (!atCurtain()) return 'playing';
@@ -152,6 +161,8 @@ export function createSession(level, saved = {}) {
    * @property {string} live the live role's actions so far
    * @property {string[]} scripts every script as it stands, in role order, the live one
    *   (which may be unfinished) in its role's place
+   * @property {{recorded: Array[], live: Array, pending: Array}} marks what was noted about
+   *   each beat (see `note`), in the shape `saved.marks` takes
    * @property {'playing'|'curtain'|'solved'} status
    * @property {boolean} canAdvance true when nextTake() would start a new take
    * @property {number} flubs flubs in the current run
@@ -171,13 +182,20 @@ export function createSession(level, saved = {}) {
       return amend;
     },
     get pending() {
-      return pending;
+      return pending.script;
+    },
+    get marks() {
+      return { recorded: recorded.map(({ marks }) => marks), live: live.marks, pending: pending.marks };
+    },
+    /** The notes of a role's take as it stands, one for each beat (null where there is none). */
+    marksOf(role) {
+      return takes()[role]?.marks ?? [];
     },
     get wholeCast() {
       return onStage() === level.roles;
     },
     get beat() {
-      return live.length;
+      return live.script.length;
     },
     get state() {
       return currentState();
@@ -192,10 +210,10 @@ export function createSession(level, saved = {}) {
       return take.events[take.events.length - 1] ?? [];
     },
     get recorded() {
-      return [...recorded];
+      return recorded.map(({ script }) => script);
     },
     get live() {
-      return live;
+      return live.script;
     },
     get scripts() {
       return scripts();
@@ -230,8 +248,16 @@ export function createSession(level, saved = {}) {
     act(action) {
       if (!ACTIONS.includes(action)) throw new Error(`Unknown action ${JSON.stringify(action)}`);
       if (atCurtain()) return null;
-      setScripts(recorded, live + action);
+      setTakes(recorded, takeOf(live.script + action, live.marks));
       return this.lastEvents;
+    },
+
+    /**
+     * Keeps a note about the beat just played with the take: it is undone, set aside, kept
+     * and saved with it. The rules never look at it.
+     */
+    note(mark) {
+      if (live.marks.length) live.marks[live.marks.length - 1] = mark;
     },
 
     /**
@@ -239,8 +265,8 @@ export function createSession(level, saved = {}) {
      * @returns {boolean} false at the start of the take
      */
     undo() {
-      if (live.length === 0) return false;
-      setScripts(recorded, live.slice(0, -1));
+      if (live.script.length === 0) return false;
+      setTakes(recorded, takeOf(live.script.slice(0, -1), live.marks));
       return true;
     },
 
@@ -249,14 +275,14 @@ export function createSession(level, saved = {}) {
      * @returns {Event[][]} the events of each beat that was added
      */
     hold() {
-      const from = live.length;
-      setScripts(recorded, live.padEnd(level.beats, WAIT));
+      const from = live.script.length;
+      setTakes(recorded, takeOf(live.script.padEnd(level.beats, WAIT), live.marks));
       return take.events.slice(from);
     },
 
     /** Restarts the current role's take from beat 0. */
     retake() {
-      setScripts(recorded, '');
+      setTakes(recorded, takeOf(''));
     },
 
     /**
@@ -267,7 +293,7 @@ export function createSession(level, saved = {}) {
      */
     previousRole() {
       if (amend !== null || recorded.length <= locked) return false;
-      setScripts(recorded.slice(0, -1), '');
+      setTakes(recorded.slice(0, -1), takeOf(''));
       return true;
     },
 
@@ -280,8 +306,8 @@ export function createSession(level, saved = {}) {
      */
     nextTake() {
       if (!canAdvance()) return false;
-      if (amend === null) setScripts([...recorded, live], '');
-      else setScripts(recorded.map((script, role) => (role === amend ? live : script)), pending, null);
+      if (amend === null) setTakes([...recorded, live], takeOf(''));
+      else setTakes(takes(), pending, null);
       return true;
     },
 
@@ -310,9 +336,9 @@ export function createSession(level, saved = {}) {
       if (!canAmend(role)) return false;
       let next = recorded;
       let aside = pending;
-      if (atCurtain()) next = amend === null ? [...recorded, live] : recorded.map((script, r) => (r === amend ? live : script));
+      if (atCurtain()) next = takes();
       else if (amend === null) aside = live;
-      setScripts(next, '', role, next.length < level.roles ? aside : '');
+      setTakes(next, takeOf(''), role, next.length < level.roles ? aside : takeOf(''));
       return true;
     },
 
@@ -325,8 +351,8 @@ export function createSession(level, saved = {}) {
      */
     cancelAmend() {
       if (amend === null) return false;
-      if (recorded.length === level.roles) setScripts(recorded.slice(0, -1), recorded[recorded.length - 1], null);
-      else setScripts(recorded, pending, null);
+      if (recorded.length === level.roles) setTakes(recorded.slice(0, -1), recorded[recorded.length - 1], null);
+      else setTakes(recorded, pending, null);
       return true;
     },
   };

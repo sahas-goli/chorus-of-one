@@ -81,9 +81,9 @@ async function render({ name, rate, seconds }) {
         log.push({ t: now / 1000, sound });
         audio.play(sound, options);
       },
-      music: (notes, replay) => {
+      music: (notes, replay, chord) => {
         log.push({ t: now / 1000, notes, replay: Boolean(replay) });
-        audio.notes(solo ? notes.filter((note) => note.part === solo) : notes, replay);
+        audio.notes(solo ? notes.filter((note) => note.part === solo) : notes, replay, chord);
       },
       hush: () => audio.hush(),
       judge: () => (tempo ? pulse.press(press) : null),

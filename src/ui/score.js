@@ -4,9 +4,10 @@
  *
  * Every role is one player of a small theatre band. A move plays the role's next note, a
  * wait is a breath, a blocked move is a note that cracks. The note comes from the chord of
- * the beat, and the chords are counted back from the curtain, so any mix of roles, moves
- * and speeds is in harmony and every take ends on a cadence: home when the scene works, on
- * the dominant while a role is still to come, on a deceptive chord when it does not work.
+ * the beat, and the chords are counted back from the curtain, so any mix of roles and moves
+ * starts on notes of one chord, and every take ends on a cadence: home when the scene works,
+ * on the dominant while a role is still to come, on a deceptive chord when it does not work.
+ * The band lets go of what does not belong to the next chord (band.js).
  *
  * A note is {part, voice, midi, at, len, vel, bend?, tape?}: `at` in seconds after its beat,
  * `len` in seconds, `vel` 0 to 1, `bend` the semitones it falls by, `tape` true when it is
@@ -156,15 +157,16 @@ function neighbour(act, role, beat, beats, midi, steps, ending) {
  * What is heard when a beat is played in rehearsal, where the player sets the time.
  * @param {object} beatInfo
  * @param {{role: number, kind: 'move'|'wait'|'bump'|'flub', action: string, live: boolean,
- *   taped: boolean, timing?: 'in'|'off'|'free'|null}[]} beatInfo.voices the roles on stage
+ *   taped: boolean, timing?: 'in'|'off'|'free'|null, ring?: boolean}[]} beatInfo.voices the
+ *   roles on stage; `ring` is a role of a handoff that was landed together on this beat
  * @param {boolean} [beatInfo.fast] the beat is run through (Hold): no breaths
  */
 export function beatNotes({ act, beat, beats, ending = 'home', voices, fast = false }) {
   const last = beat >= beats - 1;
   const accent = strong(beat, beats) ? 0.92 : 0.76;
   const notes = [];
-  for (const { role, kind, action, live, taped, timing } of voices) {
-    if (kind === 'wait' && !last && (!live || fast)) continue;
+  for (const { role, kind, action, live, taped, timing, ring } of voices) {
+    if (kind === 'wait' && !last && !ring && (!live || fast)) continue;
     const part = PARTS[role];
     const midi = noteFor(act, role, beat, beats, action, ending);
     const note = { part, voice: part, midi, at: 0, len: LENGTHS[part], vel: accent * (live ? 0.9 : 0.5) };
@@ -172,9 +174,12 @@ export function beatNotes({ act, beat, beats, ending = 'home', voices, fast = fa
     if (last) Object.assign(note, { len: 1.5, vel: live ? 0.9 : 0.62 });
     else if (kind === 'wait') Object.assign(note, { len: 0.22, vel: 0.32 });
     if (kind === 'bump') Object.assign(note, { len: 0.1, vel: note.vel * 0.7 });
-    if (kind === 'flub') Object.assign(note, { len: 0.24, bend: -3 });
+    // The last chord stands: a flub on it is heard as an effect, and the note does not fall.
+    if (kind === 'flub' && !last) Object.assign(note, { len: 0.24, bend: -3 });
     if (timing === 'off') Object.assign(note, { len: note.len * 0.5, vel: note.vel * 0.72 });
+    if (ring) Object.assign(note, { len: Math.max(note.len, 1.4), vel: 0.85 });
     notes.push(note);
+    if (ring) notes.push({ ...note, voice: `${part}!`, vel: 0.5, midi: neighbour(act, role, beat, beats, midi, role === 0 ? -1 : 1, ending) });
     if (part === 'celesta' && kind === 'move') {
       notes.push({ ...note, voice: 'celesta+', at: 0.11, vel: note.vel * 0.55, midi: neighbour(act, role, beat, beats, midi, 1, ending) });
     }
@@ -182,6 +187,13 @@ export function beatNotes({ act, beat, beats, ending = 'home', voices, fast = fa
       // In time: the note is doubled a step or two away in the chord, and rings longer.
       notes.push({ ...note, voice: `${part}*`, vel: note.vel * 0.5, len: note.len * 1.3, midi: neighbour(act, role, beat, beats, midi, role === 0 ? -2 : 2, ending) });
     }
+  }
+  // With the whole cast on stage the pit fills in the last chord, softly, so that how the
+  // scene ends can be told by ear even when the roles only have its root between them.
+  if (last && ending !== 'open') {
+    ladder(chordAt(act, beat, beats, ending).triad, [55, 66]).slice(0, 3).forEach((midi, i) => {
+      notes.push({ part: 'pit', voice: `pit${i}`, midi, at: 0, len: 1.5, vel: 0.6 });
+    });
   }
   return notes;
 }
@@ -211,9 +223,11 @@ function scaleOver(act, harmony) {
  * @param {number} run.pace milliseconds a beat
  * @param {({mark: string, off: number}|null)[][]} [run.timing] how each beat was pressed in
  *   "Play in tempo", by role
+ * @param {{beat: number, roles: number[]}[]} [run.rings] the handoffs that were landed together
+ *   (handoff.js): both roles ring on that beat
  * @returns {object[][]} the notes of each beat
  */
-export function openingNotes({ act, events, roles, taped = 0, pace, timing = [] }) {
+export function openingNotes({ act, events, roles, taped = 0, pace, timing = [], rings = [] }) {
   const beats = events.length;
   const beat$ = pace / 1000;
   const slow = pace >= 320;
@@ -237,8 +251,9 @@ export function openingNotes({ act, events, roles, taped = 0, pace, timing = [] 
       const flub = Boolean(event) && event.type !== 'move';
       if (flub) onTape[role] = false;
       const changes = heavy || beat === 0;
+      const ring = rings.some((r) => r.beat === beat && r.roles.includes(role));
       if (event) entered[role] = true;
-      else if (!last && !(entered[role] && changes)) continue;
+      else if (!last && !ring && !(entered[role] && changes)) continue;
       const midi = noteFor(act, role, beat, beats, event?.action ?? 'W');
       const played = timing[role]?.[beat] ?? null;
       const off = played ? Math.max(-40, Math.min(40, played.off * 0.35)) / 1000 : sway(role, beat) * 0.009;
@@ -247,10 +262,12 @@ export function openingNotes({ act, events, roles, taped = 0, pace, timing = [] 
       const note = { part, voice: part, midi, at: off, len: sustain * beat$ * 0.96, vel: event ? accent : 0.5 * swell };
       if (part === 'pluck' || part === 'celesta') note.len = 1.3;
       if (onTape[role]) note.tape = true;
-      if (flub) Object.assign(note, { len: Math.min(0.3, beat$ * 0.9), bend: -3 });
+      if (flub && !last) Object.assign(note, { len: Math.min(0.3, beat$ * 0.9), bend: -3 });
       if (played?.mark === 'off') note.vel *= 0.75;
+      if (ring) Object.assign(note, { len: 1.4, vel: 1 });
       if (last) Object.assign(note, { at: [0.03, 0, 0.07, 0.015][role], len: 1.7, vel: 1 });
       notes.push(note);
+      if (ring) notes.push({ ...note, voice: `${part}!`, vel: 0.6, midi: neighbour(act, role, beat, beats, midi, role === 0 ? -1 : 1) });
       if (last || flub) {
         if (last && part === 'celesta') {
           for (const n of [1, 2]) notes.push({ ...note, voice: `celesta${n}`, at: 0.07 + n * 0.07, vel: 0.8, midi: neighbour(act, role, beat, beats, midi, n, 'home') });
@@ -261,7 +278,7 @@ export function openingNotes({ act, events, roles, taped = 0, pace, timing = [] 
       const next = at(role, beat + 1);
       if (part === 'celesta' && event) {
         notes.push({ ...note, voice: 'celesta+', at: off + beat$ / 2, vel: note.vel * 0.6, midi: neighbour(act, role, beat, beats, midi, 1) });
-      } else if (part === 'clarinet' && event && next && !heavy) {
+      } else if (part === 'clarinet' && event && next && !heavy && !ring) {
         // Into a strong beat the tune steps through the gap instead of leaping over it.
         const goal = noteFor(act, role, beat + 1, beats, next.action);
         const between = ladder(scaleOver(act, harmony), [Math.min(midi, goal) + 1, Math.max(midi, goal) - 1]);

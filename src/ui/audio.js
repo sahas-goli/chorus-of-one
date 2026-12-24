@@ -66,10 +66,21 @@ export function createAudio({ muted = false, music = true, effects = true, allow
     if (!Ctor) return false;
     try {
       ctx = new Ctor();
+      wire();
     } catch {
+      // Half a set-up is none: the next gesture tries again.
+      ctx?.close?.()?.catch?.(() => {});
       ctx = null;
       return false;
     }
+    return true;
+  }
+
+  function wire() {
+    // A piece that is waiting for sound goes on when there is some.
+    ctx.onstatechange = () => {
+      if (piece && piece.timer === null) feed();
+    };
     const rate = ctx.sampleRate;
     master = ctx.createGain();
     master.gain.value = isMuted ? 0 : 1;
@@ -103,7 +114,6 @@ export function createAudio({ muted = false, music = true, effects = true, allow
     noise = ctx.createBuffer(1, rate, rate);
     const data = noise.getChannelData(0);
     for (let i = 0; i < rate; i += 1) data[i] = Math.random() * 2 - 1;
-    return true;
   }
 
   /** A pitch of the act's key: `step` semitones above the tonic in the given octave. */
@@ -277,18 +287,22 @@ export function createAudio({ muted = false, music = true, effects = true, allow
 
   const running = () => Boolean(ctx) && ctx.state === 'running';
 
-  /** Hands the band the next second or so of the piece, and comes back for more. */
+  /** Hands the band the next second or so of the piece, and comes back for more while there is sound. */
   function feed() {
     const mine = piece;
     if (!mine) return;
     clearTimeout(mine.timer);
-    if (running()) {
+    mine.timer = null;
+    if (!running() || mine.next >= mine.notes.length) return;
+    try {
       mine.start ??= ctx.currentTime + 0.02;
-      const until = ctx.currentTime - mine.start + 1.4;
+      const at = ctx.currentTime - mine.start;
       const from = mine.next;
-      while (mine.next < mine.notes.length && mine.notes[mine.next].at < until) mine.next += 1;
-      band.play(mine.notes.slice(from, mine.next), mine.start);
-      if (mine.next >= mine.notes.length) return;
+      while (mine.next < mine.notes.length && mine.notes[mine.next].at < at + 1.4) mine.next += 1;
+      // What was due while the page stood still is left out, not played all at once.
+      band.play(mine.notes.slice(from, mine.next).filter((note) => note.at > at - 0.05), mine.start);
+    } catch {
+      /* a failed sound must never break the game */
     }
     mine.timer = setTimeout(feed, 300);
   }
@@ -346,8 +360,9 @@ export function createAudio({ muted = false, music = true, effects = true, allow
      * @param {object[]} notes
      * @param {{beat: number, pace: number}} [replay] a beat of a replay, whose beats are
      *   `pace` ms apart: it is placed exactly, however late the timer that asked for it was
+     * @param {number[]} [chord] the pitch classes of the beat (see band.js)
      */
-    notes(notes, replay = null) {
+    notes(notes, replay = null, chord = null) {
       if (!running() || isMuted || !on.music) return;
       try {
         const now = ctx.currentTime;
@@ -357,7 +372,7 @@ export function createAudio({ muted = false, music = true, effects = true, allow
           if (replay.beat === 0 || anchor === null || Math.abs(anchor + offset - now - LEAD) > 0.06) anchor = now + LEAD - offset;
           start = anchor + offset;
         }
-        band.play(notes, start);
+        band.play(notes, start, chord);
       } catch {
         /* as above */
       }
@@ -366,7 +381,17 @@ export function createAudio({ muted = false, music = true, effects = true, allow
     tick(ms, level, strong) {
       if (!running() || isMuted) return;
       const out = on.music ? band : on.effects ? horns : null;
-      out?.play([{ part: 'tick', voice: 'tick', midi: 12 * 7 + tonicOf(act) + (strong ? 0 : -5), at: 0, len: 0.2, vel: level * (strong ? 1 : 0.7) }], heardAt(ms));
+      try {
+        out?.play([{ part: 'tick', voice: 'tick', midi: 12 * 7 + tonicOf(act) + (strong ? 0 : -5), at: 0, len: 0.2, vel: level * (strong ? 1 : 0.7) }], heardAt(ms));
+      } catch {
+        /* as above */
+      }
+    },
+    /** Takes back every tick that has not begun and was to be heard after `ms`. */
+    cancelTicks(ms) {
+      if (!ctx) return;
+      const from = Math.max(ctx.currentTime, heardAt(ms));
+      for (const players of [band, horns]) players.cancel('tick', from);
     },
     /** Lets every note of the band die away. */
     hush(fall) {

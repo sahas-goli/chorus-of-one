@@ -102,14 +102,29 @@ describe('judging a performance', () => {
   });
 
   test('four of five judged beats earn the mark; pauses are left out', () => {
-    assert.deepEqual(verdict(marks('iiiio'), 5), { inTime: 4, judged: 5, earned: true });
-    assert.equal(verdict(marks('iiioo'), 5).earned, false);
-    assert.deepEqual(verdict(marks('fiiffi'), 6), { inTime: 3, judged: 3, earned: true });
+    assert.deepEqual(verdict(marks('iiiio'), 'RRRRR'), { inTime: 4, judged: 5, short: 0, earned: true });
+    assert.equal(verdict(marks('iiioo'), 'RRRRR').earned, false);
+    assert.deepEqual(verdict(marks('fiiffi'), 'RRRRRR'), { inTime: 3, judged: 3, short: 0, earned: true });
   });
 
   test('a scene played with a pause before nearly every beat has no tempo to judge', () => {
-    assert.equal(verdict(marks('fffffi'), 6).earned, false);
-    assert.equal(verdict(marks('ffff'), 4), null);
-    assert.equal(verdict(marks('----'), 4), null);
+    assert.deepEqual(verdict(marks('fffffi'), 'RRRRRR'), { inTime: 1, judged: 1, short: 2, earned: false });
+    assert.equal(verdict(marks('ffff'), 'RRRR'), null);
+    assert.equal(verdict(marks('----'), 'RRRR'), null);
+  });
+
+  test('half of the moves must be judged, and waits are no moves (outside review, finding 5)', () => {
+    assert.equal(verdict(marks('ffffiiii'), 'RRRRWWWW').short, 2, 'waiting in time does not stand in for moving in time');
+    assert.equal(verdict(marks('ffffiiii'), 'RRRRWWWW').earned, false);
+    assert.equal(verdict(marks('ffii----'), 'RRRRWWWW').earned, true, 'nor do waits that Hold filled in count against it');
+    assert.equal(verdict(marks('iiii'), 'WWWW').short, 0, 'a take with no move in it has no half to reach');
+  });
+
+  test('the count-in: four ticks, gone with the first press', () => {
+    const pulse = started();
+    assert.deepEqual([1000, 1599, 1600, 2200, 3400, 3999, 4000].map((now) => pulse.countIn(now)), [0, 0, 1, 2, 4, 4, null]);
+    const early = started();
+    early.press(1600);
+    assert.equal(early.countIn(1700), null);
   });
 });

@@ -838,6 +838,11 @@ canvas.thumb { width: 100%; height: 64px; }
 .cell.k-bump .icon { opacity: 0.45; }
 /* A beat that was in time has a small light under it. */
 .cell.in-time::after { content: ""; position: absolute; bottom: 2px; left: 50%; width: 6px; height: 3px; margin-left: -3px; border-radius: 2px; background: var(--gold-bright); }
+/* "Play in tempo": the two beats of a handoff are ringed, and light up when it is landed together. */
+.cell.hand-ring, .cell.hand-landed { outline: 2px dotted var(--gold-bright); outline-offset: 1px; opacity: 1 !important; }
+.cell.hand-landed { outline-style: solid; background: linear-gradient(#ffe7a3, #f5c451) !important; color: #23131a; box-shadow: 0 0 12px rgba(255, 214, 122, 0.75) !important; animation: hand-lit 0.5s ease-out; }
+.cell.hand-landed.in-time::after { background: #7a4a00; }
+@keyframes hand-lit { from { transform: scale(1.35); } to { transform: none; } }
 .cell.k-flub {
   border-color: #ff6b7a !important;
   background: repeating-linear-gradient(135deg, #4a1520 0 4px, #32101a 4px 8px) !important;
@@ -873,6 +878,8 @@ canvas.thumb { width: 100%; height: 64px; }
 .tape-badge .icon { width: 14px; height: 14px; }
 .track-row[data-taped] .cell { border-style: double; border-width: 3px; }
 .slate-tape { font-size: 0.86rem; color: #f4ecd8; }
+.slate-note.slate-goal { color: var(--gold-bright); font: 600 0.9rem/1.35 var(--sans); }
+.slate-goal .icon { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -0.25em; }
 @media (max-width: 639px) {
   .track-role { position: relative; }
   .tape-badge { position: absolute; left: 15px; top: 13px; width: 15px; height: 15px; box-shadow: 0 0 0 1.5px #1c1116; }
@@ -1086,6 +1093,11 @@ canvas.thumb { width: 100%; height: 64px; }
 .tempo-mark { display: flex; align-items: center; justify-content: center; gap: 0.4em; margin: -2px 0 8px; color: var(--gold-bright); font-size: 0.9rem; }
 .tempo-mark .icon { width: 1.2em; height: 1.2em; flex: none; }
 .tempo-mark.missed { color: #a8958a; }
+.handoff-mark { flex-wrap: wrap; gap: 0.2em 0.4em; text-wrap: balance; }
+.card-result .handoff-mark .btn { min-height: 40px; padding: 0.2em 0.8em; font-size: 0.86rem; }
+.card-handoff { align-self: center; display: inline-flex; color: var(--gold-bright); }
+.card-handoff.owed { color: #7d6660; }
+.card-handoff .icon { width: 20px; height: 20px; }
 @keyframes ribbon-in {
   from { transform: translateY(-26px) scale(1.7) rotate(-14deg); opacity: 0; }
   to { transform: none; opacity: 1; }
@@ -1214,7 +1226,7 @@ canvas.thumb { width: 100%; height: 64px; }
   /* The mark for playing in time shares the last row with the link, so the card stays low. */
   .screen-play[data-result] .result-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 12px; }
   .screen-play[data-result] .result-actions .card-buttons { order: -1; width: 100%; }
-  .screen-play[data-result] .tempo-mark { margin: 0; }
+  .screen-play[data-result] .tempo-mark { margin: 4px 0 0; }
   .screen-play[data-result] .tempo-mark .tempo-more { display: none; }
   .screen-play[data-result] .awards { margin: 4px 0 6px; }
   /* Two ribbons stand side by side here, so the card stays low enough for four roles. */

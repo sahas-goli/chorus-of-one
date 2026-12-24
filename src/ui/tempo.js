@@ -13,6 +13,8 @@ const WINDOW = 0.2;
 const PAUSE = 2.5;
 /** The pulse sounds in full for this many beats without a press, then fades over as many again. */
 const PATIENCE = 4;
+/** A take is counted in with this many ticks. The player may come in before they are over. */
+const COUNT_IN = 4;
 /** The pulse leans towards the player by this much of each error, so a steady lag wears off. */
 const FOLLOW = 0.15;
 
@@ -68,6 +70,12 @@ export function createPulse() {
       lastTick = 0;
       return { mark: 'free', off: 0 };
     },
+    /** The count-in: which of the first four ticks was the last one, 0 before them, null once a beat was played or they are over. */
+    countIn(now) {
+      if (!period || lastPress !== null) return null;
+      const ticks = Math.floor((now - origin) / period);
+      return ticks <= COUNT_IN ? ticks : null;
+    },
     /** The first tick after `now`. */
     next(now) {
       return origin + (Math.floor((now - origin) / period) + 1) * period;
@@ -98,16 +106,20 @@ export function streakOf(marks) {
 }
 
 /**
- * How a performance is judged: "In time" for four of five judged beats on the pulse. Beats
- * after a pause are left out, so pausing costs nothing, but at least half as many beats must
- * have been judged as the player made moves, or there was no tempo to speak of.
+ * How a performance is judged: "In time" for four of five judged beats on the pulse, waits
+ * included. Beats after a pause are left out, but at least half of the player's moves must
+ * have been judged, or there was no tempo to speak of.
  * @param {({mark: string}|null)[]} marks every beat of the player's roles
- * @param {number} moves the player's moves, waits left out
- * @returns {{inTime: number, judged: number, earned: boolean}|null} null when nothing was judged
+ * @param {string} actions the action of each of those beats
+ * @returns {{inTime: number, judged: number, short: number, earned: boolean}|null} short: how
+ *   many more moves had to be judged; null when nothing was judged
  */
-export function verdict(marks, moves) {
+export function verdict(marks, actions) {
+  const judgedAt = (m) => m?.mark === 'in' || m?.mark === 'off';
   const inTime = marks.filter((m) => m?.mark === 'in').length;
-  const judged = inTime + marks.filter((m) => m?.mark === 'off').length;
+  const judged = marks.filter(judgedAt).length;
   if (!judged) return null;
-  return { inTime, judged, earned: inTime * 5 >= judged * 4 && judged * 2 >= moves };
+  const moves = Array.from(actions, (action, i) => (action === 'W' ? null : judgedAt(marks[i]))).filter((m) => m !== null);
+  const short = Math.max(0, Math.ceil(moves.length / 2) - moves.filter(Boolean).length);
+  return { inTime, judged, short, earned: inTime * 5 >= judged * 4 && short === 0 };
 }

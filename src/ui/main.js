@@ -7,6 +7,7 @@ import { attachKeyboard } from './input.js';
 import { ICONS, rosette } from './icons.js';
 import { Attract } from './attract.js';
 import { ribbonKinds } from './flow.js';
+import { goalOf } from './handoff.js';
 import { ACTS, actReturnIndex, actStarts, creditsLine, escapeHtml, finaleLength, finaleLine, finaleMoment, groupByAct, nextSceneIndex, pickAttractScene, resumeIndex, roman, unlockedFlags } from './model.js';
 import { PlayScreen } from './play.js';
 import { FinaleRenderer, TitleRenderer, drawThumbnail } from './render.js';
@@ -43,7 +44,12 @@ function boot({ defs, levels }) {
   let screen = 'loading';
   let returnTo = 'title';
 
-  const persist = () => store.save(save);
+  let warned = false;
+  const persist = () => {
+    if (store.save(save) || warned || screen !== 'play') return;
+    warned = true;
+    play.toast('Progress is only saved for this visit: this browser keeps no data for the page', 6000);
+  };
   const announce = (text) => {
     live.textContent = '';
     // A fresh node makes screen readers repeat identical messages.
@@ -133,6 +139,7 @@ function boot({ defs, levels }) {
   /* ---------------------------------------------------------- screens */
   const screens = ['loading', 'title', 'select', 'play', 'finale', 'credits'];
   const finaleRenderer = new FinaleRenderer($('finale-canvas'));
+  const goals = levels.map(goalOf);
   const cast = Math.max(...levels.map((level) => level.roles));
   // The curtain call: when it began, what has been heard, and whether it has come to rest.
   const finale = { startedAt: null, applauded: false, done: false, drawn: false };
@@ -239,7 +246,9 @@ function boot({ defs, levels }) {
     const current = nextScene();
     const resume = rehearsing();
     const summary = progressSummary(save, levels);
-    $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved${summary.skipped ? ` · ${summary.skipped} skipped` : ''} · ${summary.ribbons} of ${summary.ribbonTotal} ribbons`;
+    const landed = ids.filter((id) => save.solved[id]?.handoff).length;
+    const { tempo } = save.settings;
+    $('select-progress').textContent = `${summary.solved} of ${summary.total} scenes solved${summary.skipped ? ` · ${summary.skipped} skipped` : ''} · ${summary.ribbons} of ${summary.ribbonTotal} ribbons${tempo || landed ? ` · ${landed} of ${goals.filter(Boolean).length} handoffs in tempo` : ''}`;
     const host = $('select-acts');
     host.innerHTML = '';
     for (const group of groupByAct(levels)) {
@@ -271,14 +280,14 @@ function boot({ defs, levels }) {
           const briskEarned = hasBrisk && Boolean(entry?.brisk);
           const firstName = level.improv ? 'Improv' : 'Clean';
           const status = entry
-            ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}${hasBrisk ? `, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}` : ''}.${entry.inTime ? ' Played in time.' : ''}`
+            ? `Solved. ${firstName} ribbon ${firstEarned ? 'earned' : 'not earned'}${hasBrisk ? `, Brisk ribbon ${briskEarned ? 'earned' : 'not earned'}` : ''}.${entry.inTime ? ' Played in time.' : ''}${entry.handoff ? ' Handoff landed.' : ''}`
             : skipped ? 'Skipped, not solved yet.' : 'Not solved yet.';
           card.setAttribute('aria-label', `Scene ${number}: ${level.title}. ${tapes ? `${tapes} of ${level.roles} roles on tape. ` : ''}${status}${inRehearsal ? ' A rehearsal is in progress.' : ''}`);
           card.innerHTML = `<canvas class="thumb" aria-hidden="true"></canvas>
             <span class="card-no">Scene ${number}${entry ? '<span class="solved-tick" aria-hidden="true">✓</span>' : ''}${skipped ? '<span class="skipped-tag" aria-hidden="true">Skipped</span>' : ''}${inRehearsal ? '<span class="skipped-tag rehearsing-tag" aria-hidden="true">In rehearsal</span>' : ''}</span>
             <span class="card-title">${escapeHtml(level.title)}</span>
             <span class="card-meta">${level.roles} role${level.roles === 1 ? '' : 's'}${tapes ? ` · <span class="tape-inline">${ICONS.tape}${tapes} on tape</span>` : ` · ${level.beats} beats`}</span>
-            <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${hasBrisk ? rosette('brisk', briskEarned) : ''}${entry?.inTime ? ICONS.note : ''}</span>`;
+            <span class="card-ribbons" aria-hidden="true">${rosette(firstKind, firstEarned)}${hasBrisk ? rosette('brisk', briskEarned) : ''}${entry?.inTime ? ICONS.note : ''}${entry?.handoff || (tempo && goals[index]) ? `<span class="card-handoff${entry?.handoff ? '' : ' owed'}">${ICONS.handoff}</span>` : ''}</span>`;
           drawThumbnail(card.querySelector('canvas'), level);
         }
         grid.append(card);
@@ -340,8 +349,15 @@ function boot({ defs, levels }) {
   // The scene stands still while a dialog is open: no curtain, card or replay runs on.
   const syncPause = () => play.setPaused(dialogOpen() || document.hidden);
   // So does it, and all sound with it, while the tab is hidden.
+  let hiddenAt = null;
   document.addEventListener('visibilitychange', () => {
     audio.setHidden(document.hidden);
+    // The curtain call waits with its music.
+    if (document.hidden) hiddenAt = performance.now();
+    else if (hiddenAt !== null) {
+      if (finale.startedAt !== null) finale.startedAt += performance.now() - hiddenAt;
+      hiddenAt = null;
+    }
     syncPause();
   });
   let resetArmed = false;
@@ -457,6 +473,8 @@ function boot({ defs, levels }) {
 
   /* ------------------------------------------------------------- loop */
   function frame(now) {
+    // Asked for first, so that nothing that goes wrong in one frame can stop the next.
+    requestAnimationFrame(frame);
     if (screen === 'play') play.frame();
     else if (screen === 'title') {
       // The curtain backdrop only sways gently: the curtain is cached and only the lights move, twenty times a second, and with
@@ -490,13 +508,15 @@ function boot({ defs, levels }) {
         $('btn-finale').textContent = 'Credits';
       }
     }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
   syncMute();
   syncTempo();
-  show('title');
+  // The ?tempo=1 link takes a new player straight to the first scene with a handoff to land.
+  const begun = [save.solved, save.skipped].some((kept) => Object.keys(kept).length) || save.progress;
+  if (params.get('tempo') === '1' && !begun) show('play', { index: goals.findIndex(Boolean) });
+  else show('title');
 
   if (params.get('test') === '1') {
     globalThis.__chorus = {

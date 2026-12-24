@@ -59,6 +59,7 @@ async function main() {
   const { LEVELS } = await import('../../src/levels.js');
   const { parseLevel } = await import('../../src/core/level.js');
   const { countSteps } = await import('../../src/core/sim.js');
+  const { goalOf, handoffs } = await import('../../src/ui/handoff.js');
   const givenOf = (def) => (Array.isArray(def.given) ? def.given.length : 0);
   const has = (def, chars) => [...chars].every((ch) => def.map.some((row) => row.includes(ch)));
   const roles = (def) => def.solution.length;
@@ -1577,6 +1578,26 @@ async function main() {
     await wide.close();
 
     /* ---------------- music settings and "Play in tempo" ---------------- */
+    /** Presses a key each time the footlights come up, as a player who watches them does; `late` is ms by beat. */
+    const onPulse = async (page, script, late = {}) => {
+      for (const [beat, action] of [...script].entries()) {
+        await page.evaluate(() => new Promise((done) => {
+          const lights = document.getElementById('pulse');
+          let before = 1;
+          const look = () => {
+            const now = Number(lights.style.opacity);
+            if (now > before + 0.1 && before < 0.1) done();
+            else {
+              before = now;
+              requestAnimationFrame(look);
+            }
+          };
+          requestAnimationFrame(look);
+        }));
+        await page.waitForTimeout(late[beat] ?? 0);
+        await page.keyboard.press(KEYS[action]);
+      }
+    };
     for (const options of [{ viewport: { width: 1280, height: 720 } }, { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }]) {
       const band = await browser.newContext(options);
       const music = await band.newPage();
@@ -1603,43 +1624,71 @@ async function main() {
       await music.click('#set-effects');
       await music.click('#dlg-settings button[value="close"]');
 
-      /** Presses a key each time the footlights come up, as a player who watches them does. */
-      const onPulse = async (script) => {
-        for (const action of script) {
-          await music.evaluate(() => new Promise((done) => {
-            const lights = document.getElementById('pulse');
-            let before = 1;
-            const look = () => {
-              const now = Number(lights.style.opacity);
-              if (now > before + 0.1 && before < 0.1) done();
-              else {
-                before = now;
-                requestAnimationFrame(look);
-              }
-            };
-            requestAnimationFrame(look);
-          }));
-          await music.keyboard.press(KEYS[action]);
-        }
-      };
       await load(music, duet);
-      assert.ok(await music.isVisible('#tempo-count'));
+      await music.waitForSelector('#tempo-count:not([hidden])', { timeout: 5000 }); // shown on the next drawn frame
       for (let role = 0; role < roles(duet); role += 1) {
-        await onPulse(duet.solution[role]);
+        await onPulse(music, duet.solution[role]);
         if (role + 1 < roles(duet)) await nextTake(music);
       }
       assert.ok(await music.locator('.cell.in-time').count() >= 5, 'a player who watches the lights is mostly in time');
       await waitPhase(music, 'result');
-      const judged = /(\d+) of (\d+) beats on the pulse/.exec(await music.textContent('.tempo-mark'));
+      const judged = /(\d+) of (\d+) beats on the pulse/.exec(await music.textContent('.tempo-mark:not(.handoff-mark)'));
       assert.ok(judged, 'the result card has its line');
-      const earned = await music.locator('.tempo-mark.earned').count() === 1;
+      const earned = await music.locator('.tempo-mark.earned:not(.handoff-mark)').count() === 1;
       assert.equal(earned, judged[1] * 5 >= judged[2] * 4);
       assert.equal(await music.evaluate((id) => window.__chorus.save().solved[id].inTime === true, duet.id), earned);
       assert.equal(await music.locator('.award').count(), 2, 'it is not one of the ribbons');
-      await music.waitForTimeout(500);
+      await music.waitForTimeout(1800);
       assert.ok(await reachable(music, '.card-result [data-act="next"]'), `the way on is in reach at ${size}`);
       await shot(music, `tempo-${options.isMobile ? 'phone' : 'desktop'}`);
       await band.close();
+    }
+
+    /* ---------------- the ?tempo=1 link and the handoff ---------------- */
+    const withGoal = LEVELS.filter((def) => goalOf(parseLevel(def)));
+    for (const options of [{ viewport: { width: 1280, height: 720 } }, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }]) {
+      const name = options.isMobile ? 'phone' : 'desktop';
+      const context = await browser.newContext(options);
+      const page = await context.newPage();
+      watch(page);
+      await page.goto(`${base}&tempo=1`);
+      await page.waitForSelector('#screen-play:not([hidden]) .card-take');
+      await waitPhase(page, 'intro');
+      const def = withGoal[0];
+      const [{ give, take }] = handoffs(parseLevel(def), def.solution).pairs;
+      assert.equal((await state(page)).sceneId, def.id, 'the link opens on the first scene with a handoff');
+      assert.match(await page.textContent('.card-take'), /Your goal is the handoff: /);
+      await shot(page, `handoff-goal-${name}`);
+      await page.keyboard.press('Enter');
+      await waitPhase(page, 'play');
+      await page.waitForFunction(() => /^Count in 2$/.test(document.getElementById('tempo-count').textContent), null, { timeout: 5000 });
+      await onPulse(page, def.solution[0]);
+      await nextTake(page);
+      await onPulse(page, def.solution[1], { [take.beat]: 190 });
+      await waitPhase(page, 'result');
+      assert.match(await page.textContent('.handoff-mark.missed'), /late through the door \(beat \d+\)/, 'a handoff out of time says who and how');
+      await page.waitForTimeout(1800); // until both ribbons are up
+      assert.ok(await reachable(page, '.handoff-mark button'), 'and the take can be recorded again from there');
+      assert.ok(await reachable(page, '.card-result [data-act="next"]'));
+      await shot(page, `handoff-missed-${name}`);
+      // A busy machine may miss the pulse by itself; the card names the role again, and so on.
+      for (let tries = 0; tries < 4 && await page.locator('.handoff-mark.missed').count(); tries += 1) {
+        await page.click('.handoff-mark button');
+        await waitPhase(page, 'play');
+        await onPulse(page, def.solution[(await state(page)).liveRole]);
+        await waitPhase(page, 'result');
+      }
+      assert.equal(await page.locator('.handoff-mark.earned').count(), 1, 'landed');
+      assert.equal(await page.locator('.cell.hand-landed').count(), 2, 'with both of its cells lit');
+      assert.ok(await page.isVisible(`.track-row:nth-child(${give.role + 1}) .hand-landed`));
+      assert.equal(await page.evaluate((id) => window.__chorus.save().solved[id].handoff, def.id), true);
+      await page.waitForTimeout(1800);
+      await shot(page, `handoff-landed-${name}`);
+      await page.click('.card-result [data-act="scenes"]');
+      await page.waitForSelector('#screen-select:not([hidden])');
+      assert.match(await page.textContent('#select-progress'), new RegExp(`1 of ${withGoal.length} handoffs in tempo`));
+      assert.equal(await page.locator('.card-handoff:not(.owed)').count(), 1);
+      await context.close();
     }
 
     assert.deepEqual(problems, [], 'no console errors or failed requests');
