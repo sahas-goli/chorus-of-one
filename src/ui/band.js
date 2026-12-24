@@ -87,6 +87,40 @@ export function roomWave(rate, channel, seconds = 1.5) {
   return finish(data, rate);
 }
 
+/**
+ * A house applauding: people, not claps. Each has a pace, a pair of hands with its own pitch and
+ * a seat (which sets the level in either ear and how dull it is), and stops at a time of their own.
+ * @returns {Float32Array[]} left and right
+ */
+export function applauseWave(rate, seconds, people = 34) {
+  const random = dice(733);
+  const out = [new Float32Array(Math.floor(rate * seconds)), new Float32Array(Math.floor(rate * seconds))];
+  const ring = Math.exp((-Math.PI * 620) / rate);
+  for (let person = 0; person < people; person += 1) {
+    const every = 0.19 + random() * 0.1;
+    const turn = 2 * ring * Math.cos((2 * Math.PI * (800 + random() * 1500)) / rate);
+    const near = random() ** 2;
+    const bright = 0.5 + 0.45 * near;
+    const seat = 0.15 + random() * 0.7;
+    const ears = [1 - seat, seat].map((share) => Math.sqrt(share) * (0.25 + 0.75 * near));
+    const stop = seconds * (0.45 + 0.5 * random());
+    for (let at = random() * 0.35; at < stop; at += every * (0.92 + random() * 0.16)) {
+      const force = 0.28 * Math.min(1, 0.3 + (1.4 * (stop - at)) / seconds) * (0.6 + random() * 0.4);
+      const fall = rate * (0.0022 + random() * 0.0016);
+      let [y1, y2, heard] = [0, 0, 0];
+      for (let k = 0, n = Math.floor(at * rate); k < fall * 9 && n < out[0].length; k += 1, n += 1) {
+        const slap = (random() * 2 - 1) * Math.exp(-k / fall);
+        const y = slap + turn * y1 - ring * ring * y2;
+        [y2, y1] = [y1, y];
+        heard += (y * 0.13 + slap * 0.8 - heard) * bright;
+        out[0][n] += heard * force * ears[0];
+        out[1][n] += heard * force * ears[1];
+      }
+    }
+  }
+  return out;
+}
+
 const STRUCK = {
   pluck: (freq, rate) => struckWave(freq, rate, string(0.22, 1.05, 0.55), 1.6),
   harp: (freq, rate) => struckWave(freq, rate, string(0.4, 1.5, 0.38), 1.3),

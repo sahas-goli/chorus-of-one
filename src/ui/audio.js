@@ -6,7 +6,7 @@
  * Effects and music have a switch each. Both go through the mute, a limiter and a soft
  * ceiling, so that however much happens on one beat, nothing clips.
  */
-import { createBand, roomWave } from './band.js';
+import { applauseWave, createBand, roomWave } from './band.js';
 import { curtainNotes, fanfareNotes, overtureNotes, titleNotes, tonicOf } from './score.js';
 
 const PIECES = { title: titleNotes, curtain: curtainNotes };
@@ -125,7 +125,7 @@ export function createAudio({ muted = false, music = true, effects = true, allow
     gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
   }
 
-  function tone({ type = 'sine', from, to = from, at = 0, attack = 0.005, decay = 0.1, peak = 0.3, vibrato = 0, top = 0 }) {
+  function tone({ type = 'sine', from, to = from, at = 0, attack = 0.005, decay = 0.1, peak = 0.3, vibrato = 0 }) {
     const t = ctx.currentTime + at;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -142,14 +142,7 @@ export function createAudio({ muted = false, music = true, effects = true, allow
       lfo.stop(t + attack + decay + 0.05);
     }
     env(gain, t, peak, attack, decay);
-    let out = osc;
-    if (top) {
-      out = ctx.createBiquadFilter();
-      out.type = 'lowpass';
-      out.frequency.value = top;
-      osc.connect(out);
-    }
-    out.connect(gain).connect(bus.effects.dry);
+    osc.connect(gain).connect(bus.effects.dry);
     osc.start(t);
     osc.stop(t + attack + decay + 0.05);
   }
@@ -172,47 +165,20 @@ export function createAudio({ muted = false, music = true, effects = true, allow
     src.stop(t + attack + decay + 0.05);
   }
 
-  /**
-   * Many hands: single claps, thick in the middle and thinning out. Each clap is a burst of
-   * noise that rings for a moment at the pitch of its own pair of hands.
-   */
-  function applause(duration = 3.4) {
-    const rate = ctx.sampleRate;
-    const length = Math.floor(rate * duration);
-    if (clapping?.length !== length) {
-      clapping = ctx.createBuffer(2, length, rate);
-      for (let channel = 0; channel < 2; channel += 1) {
-        const data = clapping.getChannelData(channel);
-        for (let i = 0; i < duration * 95; i += 1) {
-          const pos = Math.random();
-          const density = Math.sin(Math.min(1, pos * 1.25) * Math.PI) ** 0.6;
-          if (Math.random() > density + 0.15) continue;
-          const len = Math.floor(rate * (0.012 + Math.random() * 0.014));
-          const start = Math.floor(pos * (length - len));
-          const amp = (0.25 + Math.random() * 0.5) * (0.4 + density * 0.6);
-          // A resonator: hands clap between about 700 and 2100 Hz.
-          const pole = 0.93;
-          const turn = 2 * pole * Math.cos((2 * Math.PI * (700 + Math.random() * 1400)) / rate);
-          let x1 = 0;
-          let x2 = 0;
-          let y1 = 0;
-          let y2 = 0;
-          for (let k = 0; k < len; k += 1) {
-            const x = (Math.random() * 2 - 1) * Math.exp((-6 * k) / len);
-            const y = x - x2 + turn * y1 - pole * pole * y2;
-            x2 = x1;
-            x1 = x;
-            y2 = y1;
-            y1 = y;
-            data[start + k] += y * amp * 0.05 * Math.min(1, (len - k) / 60);
-          }
-        }
-      }
+  /** The house applauds. Most of what one hears of it is the room. */
+  function applause(duration = 3.4, after = 0) {
+    if (clapping?.duration !== duration) {
+      const waves = applauseWave(ctx.sampleRate, duration);
+      clapping = { duration, buffer: ctx.createBuffer(2, waves[0].length, ctx.sampleRate) };
+      waves.forEach((wave, channel) => clapping.buffer.getChannelData(channel).set(wave));
     }
     const src = ctx.createBufferSource();
-    src.buffer = clapping;
+    const hall = ctx.createGain();
+    src.buffer = clapping.buffer;
+    hall.gain.value = 0.4;
     src.connect(bus.effects.dry);
-    src.start();
+    src.connect(hall).connect(bus.effects.wet);
+    src.start(ctx.currentTime + after);
   }
 
   /**
@@ -237,8 +203,8 @@ export function createAudio({ muted = false, music = true, effects = true, allow
       burst({ peak: 0.3, decay: 0.07, filter: 'lowpass', freq: 900 });
     },
     flub: () => {
-      tone({ type: 'triangle', from: pitch(7), to: pitch(-12), decay: 0.26, peak: 0.32, vibrato: 14 });
-      tone({ type: 'sine', from: pitch(-24), to: pitch(-17), at: 0.26, decay: 0.1, peak: 0.16 });
+      tone({ type: 'triangle', from: pitch(7), to: pitch(-12), decay: 0.2, peak: 0.2, vibrato: 6 });
+      tone({ type: 'sine', from: pitch(-24), to: pitch(-17), at: 0.2, decay: 0.1, peak: 0.1 });
     },
     push: () => {
       burst({ peak: 1.7, attack: 0.02, decay: 0.2, freq: 460, freqTo: 300, q: 1.6 });
@@ -249,11 +215,13 @@ export function createAudio({ muted = false, music = true, effects = true, allow
       tone({ type: 'triangle', from: 640, at: 0.03, decay: 0.07, peak: 0.3 });
     },
     doorOpen: () => {
-      tone({ type: 'sawtooth', from: 150, to: 330, attack: 0.03, decay: 0.26, peak: 0.24, vibrato: 22, top: 2400 });
-      burst({ peak: 0.3, attack: 0.02, decay: 0.24, freq: 900, freqTo: 1900, q: 6 });
+      // The latch, the wood, and a hinge that has no pitch to quarrel with the band.
+      burst({ peak: 0.6, decay: 0.022, freq: 2300, q: 1.4 });
+      tone({ from: 150, to: 88, at: 0.03, decay: 0.12, peak: 0.3 });
+      burst({ peak: 0.65, at: 0.03, attack: 0.03, decay: 0.2, freq: 620, freqTo: 980, q: 2.2 });
     },
     doorClose: () => {
-      tone({ type: 'sawtooth', from: 300, to: 140, attack: 0.02, decay: 0.18, peak: 0.2, vibrato: 22, top: 2000 });
+      burst({ peak: 0.8, attack: 0.03, decay: 0.14, freq: 980, freqTo: 620, q: 2.2 });
       tone({ from: 95, to: 55, at: 0.15, decay: 0.08, peak: 0.3 });
       burst({ at: 0.15, peak: 0.4, decay: 0.05, filter: 'lowpass', freq: 800 });
     },
@@ -280,7 +248,7 @@ export function createAudio({ muted = false, music = true, effects = true, allow
       tone({ from: base, decay: 0.5, peak: 0.16 });
       tone({ from: base * 2, decay: 0.3, peak: 0.05 });
     },
-    applause: ({ seconds } = {}) => applause(seconds),
+    applause: ({ seconds, after } = {}) => applause(seconds, after),
     fanfare: () => horns.play(fanfareNotes(act), ctx.currentTime),
     overture: () => horns.play(overtureNotes(act), ctx.currentTime),
   };

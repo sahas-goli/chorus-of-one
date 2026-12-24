@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { parseLevel } from '../src/core/level.js';
 import { LEVELS } from '../src/levels.js';
 import { createAudio } from '../src/ui/audio.js';
-import { createBand } from '../src/ui/band.js';
+import { applauseWave, createBand } from '../src/ui/band.js';
 import { PlayFlow } from '../src/ui/flow.js';
 import { PlayScreen } from '../src/ui/play.js';
 import { titleNotes } from '../src/ui/score.js';
@@ -366,4 +366,12 @@ describe('finding 12: sound that is not allowed', () => {
     clock.advance(1000);
     assert.ok(ctx.starts.length > before);
   });
+});
+
+test('the applause thins out to nothing and never clips', () => {
+  const [left, right] = applauseWave(8000, 3.4);
+  const energy = (from, to) => left.slice(from * 8000, to * 8000).reduce((sum, x) => sum + x * x, 0) / (to - from);
+  assert.ok(energy(0.3, 1.3) > 4 * energy(2.4, 3.2), 'people stop one by one');
+  assert.equal(left[left.length - 1], 0);
+  for (const ear of [left, right]) assert.ok(ear.every((x) => Math.abs(x) < 0.95) && ear.some((x) => Math.abs(x) > 0.05));
 });

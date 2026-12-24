@@ -564,3 +564,20 @@ Not done, or not checked:
 - When the browser gives a wrong sound delay (Bluetooth), the tick is still late and there is no calibration.
 - The trailer and the gameplay recording show the build before this pass. The recording has sound, so its music is the older one.
 - Checked in headless Chromium only, at 1280x720, 1920x1080, 390x844 and 360x640 for the new goal.
+
+## 16. Blind listening (2026-12-24)
+
+Gemini (Google) can take sound as input. It was given files rendered by the game's own code, named by letters only, and asked what it hears, whether it is in tune and in time, what is wrong, and for a score. It is one model and no person; its scores rank these files and nothing else.
+
+**Controls.** In the first round one file was the title piece with a detuned, delayed copy of itself laid over it, and one was a piece of a film with speech. The detuned file was ranked last ("severely pitch-warbled", 1 of 10) and the speech was written down almost word for word. So the answers rest on the sound.
+
+| Heard | Verdict | What was done |
+|---|---|---|
+| Title piece | In tune from start to finish, one steady pulse, 7 of 10; dry | Nothing |
+| Applause | "closer to crinkling paper or filtered noise than real clapping" | Rewritten: `applauseWave` in `src/ui/band.js` makes 34 people, each with a pace, a pair of hands, a seat and a time to stop. It starts 0.7 s after the result card, so that the last chord is heard first |
+| A blocked move on opening night | A "cartoonish" slide that "clashes briefly against the chord underneath" | Softer, shorter and with less wobble. This change was not heard again |
+| Doors (not named in round 1) | | The sliding tone is gone: a latch, a knock of wood and a hinge without a pitch. The closing door follows it |
+
+**Round 2**, old against new, was a failure for the first new applause: it had lost its bright edge and was heard as "muffled distant thunder"; the old one was preferred (95% sure). The new door was preferred (80% sure).
+
+**Round 3** ranked three brighter versions and the old applause, all under letters. The version now in the game came first (7.5 of 10, 90% sure) and the old one last. Its level and the share of room were then set in the game; that final mix was not heard again. Still open from the same answer: the clapping is too even, and real crowds are more ragged.

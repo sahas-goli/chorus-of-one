@@ -1216,7 +1216,8 @@ export class PlayFlow {
     this.setPhase('result');
     this.host.curtain(1, 0);
     this.host.celebrate(true);
-    this.host.sound('applause');
+    // The last chord is heard before the hands.
+    this.host.sound('applause', { after: 0.7 });
     this.host.sound('fanfare');
     const card = this.resultCard(replay);
     this.host.card('result', card);

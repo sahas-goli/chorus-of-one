@@ -79,6 +79,7 @@ All production code in this repository was written by AI coding agents. The conc
 | Independent review and QA | Nine reviews, each by a fresh Claude Code agent that wrote none of the code and was given only the finished repository | `docs/QA_REPORT.md` (reviews 1 to 3), `docs/QA_RETEST_4.md` to `docs/QA_RETEST_9.md` |
 | Outside code review | Gemini (Google) read the code and the texts without running the game; a second agent checked each finding against the code | Answered in section 12 of `docs/QA_REPORT.md` |
 | Outside review of the music and the tempo mode | Codex (OpenAI) read the code, ran the tests and its own probes, and did not listen to the sound | Answered in section 15 of `docs/QA_REPORT.md` |
+| Blind listening | Gemini (Google), a model that takes sound, heard rendered passages under neutral file names | Section 16 of `docs/QA_REPORT.md` |
 
 ## Required documents
 | Item | Where |
