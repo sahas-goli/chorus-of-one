@@ -580,4 +580,6 @@ Gemini (Google) can take sound as input. It was given files rendered by the game
 
 **Round 2**, old against new, was a failure for the first new applause: it had lost its bright edge and was heard as "muffled distant thunder"; the old one was preferred (95% sure). The new door was preferred (80% sure).
 
-**Round 3** ranked three brighter versions and the old applause, all under letters. The version now in the game came first (7.5 of 10, 90% sure) and the old one last. Its level and the share of room were then set in the game; that final mix was not heard again. Still open from the same answer: the clapping is too even, and real crowds are more ragged.
+**Round 3** ranked three brighter versions and the old applause, all under letters. The version now in the game came first (7.5 of 10, 90% sure) and the old one last. Its level and the share of room were then set in the game; round 4 heard that final mix. Still open from the same answer: the clapping is too even, and real crowds are more ragged.
+
+**Round 4** checked round 3, in which the old applause had been 8 LU quieter than the others. Five files, all set to -25 LUFS and 3.6 seconds, under new letters: the final mix of the game, the three versions of round 3 and the old applause. The final mix and the version it was made from came first together (8 of 10 each; "these two sound identical to me"), and the old one was last again (1 of 10, "virtually certain"). So the order of round 3 was not an effect of loudness.
