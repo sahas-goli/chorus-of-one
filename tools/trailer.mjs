@@ -216,6 +216,8 @@ async function record(workDir) {
 
     /* ---------------- shot 2: two roles and a door, start to finish ---------------- */
     await cut(async () => {
+      // The moves come at the film's pace, not on the pulse, so tempo would call every handoff missed.
+      await page.locator('#btn-tempo[aria-checked="true"]').evaluate((el) => el.click());
       await page.evaluate((id) => window.__chorus.loadScene(id, { fresh: true }), duet.id);
       await waitPhase('intro');
     });
