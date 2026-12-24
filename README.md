@@ -1,6 +1,6 @@
 # Chorus of One
 
-A stage puzzle for the browser. You are the only actor in the company, and the play has four roles. Rehearse each role in its own take; the takes you have finished replay beside you, beat for beat. Hold a door for the person you were a minute ago, and have an actor standing on every mark when the curtain falls.
+A rhythm puzzle for the browser. You are the only actor in the company, and the play has four roles, each with an instrument of its own. Play each role in its own take, to a pulse; the takes you have finished replay beside you, beat for beat. Hold a door for the person you were a minute ago, and have an actor standing on every mark when the curtain falls.
 
 In Act III the rest of the cast has already recorded their parts and gone home. Their tapes can't be re-recorded, but you can get in their way.
 
@@ -9,8 +9,6 @@ In Act III the rest of the cast has already recorded their parts and gone home. 
 ![Two takes of one scene, then opening night](docs/trailer/chorus-of-one.gif)
 
 `docs/trailer/chorus-of-one-gameplay.mp4` is about 90 seconds of gameplay with the game's own sound (`npm run gameplay` records it again). A 30-second silent trailer is beside it (`npm run trailer`).
-
-Entry for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 1.
 
 **Five minutes to look at it?** The part that is this game's own is Act III: roles that are already on tape, which you cannot re-record and can only get in the way of. The first scene of each act is open from the start, and the title screen has a link, "Jump to Act III: locked tapes", that opens the first tape scene. Acts I and II teach the takes, plates, doors and crates that Act III builds on, so the first two scenes of Act I are worth a minute first.
 
@@ -60,8 +58,8 @@ With music on, each role is an instrument: the Lead a clarinet, the Rival a pluc
 - Each act has its own key: F major, D minor ending in D major, G minor ending in B flat major. The title screen and the curtain call have short pieces of their own. Apart from the pulse below, nothing plays while you think.
 - The music is original and was written for this game, as code: `src/ui/score.js` decides which notes sound and when, `src/ui/band.js` plays them.
 
-**Play in tempo** is an option, off by default: a switch on the title screen and in Settings, or `?tempo=1` at the end of the address. For a new player that address opens straight on the first scene with a handoff.
-- **The pulse.** A woodblock ticks, with a soft brush on every second beat, the footlights show it, and four ticks count you in; you may start before they are over. The first press near a tick (about 120 ms either side in Act I) is "in time": the footlights flare, a count goes up, and a move gets a second, fuller note. A press off the pulse is still a legal move, only plainer. If you stop, the pulse goes on until the curtain: in full for four beats, then stepping back to half over the next four, and in full again with your next press. It is a fixed grid and does not move for a press, so the press you come back with is judged against the tick you hear.
+**Play in tempo** is on for a first visit and can be switched off: a switch on the title screen and in Settings. A setting that was saved is kept, and `?tempo=1` at the end of the address switches it on. For a new player that address opens straight on the first scene with a handoff.
+- **The pulse.** A woodblock ticks, with a soft brush on every second beat, the footlights show it, and four ticks count you in; you may start before they are over. The first press near a tick (about 120 ms either side in Act I) is "in time": the footlights flare, a count goes up, and a move gets a second, fuller note. A press off the pulse is still a legal move, only plainer. If you stop, the pulse goes on until the curtain: in full for four beats after the count-in, then stepping back a little (to four fifths, 2 dB) over the next four, and in full again with your next press. It is a fixed grid and does not move for a press, so the press you come back with is judged against the tick you hear.
 - **The handoff** is the goal. One role steps on a plate, or pushes a crate onto it, and another goes through its door; or one role pushes a crate and another pushes it on. When both of those moves are in time, the handoff is landed: both beats light up on the track and both instruments ring together there on opening night. When it is missed, the card says which role was early or late, by how much, and offers to record that role again while the other takes stay. One landed handoff is enough for a scene. 20 of the 24 scenes have one, and in those 20 no solution goes without one (a test searches them all). A taped role always counts as in time. The scene list counts the handoffs you have landed.
 - **The mark "In time"** asks for two things: four out of five of the judged beats on the pulse, waits included, and at least half of your moves judged at all. Every press is judged against the pulse, which keeps sounding while you think: the first press of a take and the one you come back with after a pause too. Only one move on a beat counts. The waits that Hold fills in, and beats played with tempo switched off, are not judged.
 - Opening night then runs at the speed of the pulse and keeps a little of your early and late playing: about a third of it, and never more than 40 ms.
@@ -117,3 +115,5 @@ docs/                    requirements, plan, scenes, QA report, coverage, screen
 
 ## Licence
 Code: MIT (see `LICENSE`). There are no third-party assets.
+
+First made for the [PWR Global Build Challenge](https://pwr.build/challenge), Season 1.

@@ -309,7 +309,7 @@ describe('the title, the ending and the scene list (markup and styles)', () => {
     const button = /<button id="btn-tempo"[^>]*>/.exec(menu)[0];
     assert.match(button, /class="btn btn-tempo"/);
     assert.doesNotMatch(button, /link-btn/);
-    assert.match(button, /role="switch" aria-checked="false"/);
+    assert.match(button, /role="switch" aria-checked="true"/, "on for a first visit, as the default setting is");
     assert.match(css, /\.title-menu \.btn-tempo \{[^}]*grid-column: 1 \/ -1/);
     assert.match(css, /\.btn-tempo\[aria-checked="true"\] \{/, 'it shows when it is on');
   });

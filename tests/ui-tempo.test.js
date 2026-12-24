@@ -79,10 +79,10 @@ describe('the pulse', () => {
     assert.equal(pulse.next(1000), 1600);
     assert.equal(pulse.next(1599), 1600);
     assert.equal(pulse.next(1601), 2200);
-    assert.equal(pulse.level(1000 + 600 * 4), 1, 'full for four beats without a press');
-    assert.equal(pulse.level(1000 + 600 * 6), 0.75);
-    assert.equal(pulse.level(1000 + 600 * 8), 0.5, 'half after eight');
-    assert.equal(pulse.level(1000 + 600 * 800), 0.5, 'and never less');
+    assert.equal(pulse.level(1000 + 600 * 8), 1, 'full for the count-in and four beats more without a press');
+    assert.ok(Math.abs(pulse.level(1000 + 600 * 10) - 0.9) < 1e-9);
+    assert.equal(pulse.level(1000 + 600 * 12), 0.8, 'four fifths after four more');
+    assert.equal(pulse.level(1000 + 600 * 800), 0.8, 'and never less');
     pulse.press(6400);
     assert.equal(pulse.level(6400), 1, 'and back with the next press');
     assert.equal(pulse.glow(6400), 1);
@@ -101,13 +101,13 @@ describe('judging a performance', () => {
   });
 
   test('four of five judged beats earn the mark; beats without a mark are left out', () => {
-    assert.deepEqual(verdict(marks('iiiio'), 'RRRRR'), { inTime: 4, judged: 5, short: 0, earned: true });
+    assert.deepEqual(verdict(marks('iiiio'), 'RRRRR'), { inTime: 4, judged: 5, short: 0, unjudged: 0, earned: true });
     assert.equal(verdict(marks('iiioo'), 'RRRRR').earned, false);
-    assert.deepEqual(verdict(marks('fiiffi'), 'RRRRRR'), { inTime: 3, judged: 3, short: 0, earned: true });
+    assert.deepEqual(verdict(marks('fiiffi'), 'RRRRRR'), { inTime: 3, judged: 3, short: 0, unjudged: 3, earned: true });
   });
 
   test('a scene played with tempo off for nearly every beat has no tempo to judge', () => {
-    assert.deepEqual(verdict(marks('fffffi'), 'RRRRRR'), { inTime: 1, judged: 1, short: 2, earned: false });
+    assert.deepEqual(verdict(marks('fffffi'), 'RRRRRR'), { inTime: 1, judged: 1, short: 2, unjudged: 5, earned: false });
     assert.equal(verdict(marks('ffff'), 'RRRR'), null);
     assert.equal(verdict(marks('----'), 'RRRR'), null);
   });

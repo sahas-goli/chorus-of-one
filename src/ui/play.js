@@ -634,7 +634,7 @@ export class PlayScreen {
         </div>
         <ul class="awards${info.ribbons.length === 1 ? ' single' : ''}">${ribbons}</ul>
         <div class="result-actions">
-          ${tempo ? `<p class="tempo-mark ${tempo.earned ? 'earned' : 'missed'}">${ICONS.note}<b>In time</b><span class="sr-only">${tempo.earned ? ' mark earned.' : ' mark not earned.'}</span> <span class="award-note">${tempo.inTime} of ${tempo.judged}<span class="tempo-more"> beats on the pulse</span>.${why}</span></p>` : ''}
+          ${tempo ? `<p class="tempo-mark ${tempo.earned ? 'earned' : 'missed'}">${ICONS.note}<b>In time</b><span class="sr-only">${tempo.earned ? ' mark earned.' : ' mark not earned.'}</span> <span class="award-note">${tempo.inTime} of ${tempo.judged}<span class="tempo-more"> beats on the pulse</span>${tempo.unjudged ? ` · ${tempo.unjudged} move${tempo.unjudged === 1 ? '' : 's'} not judged` : ''}.${why}</span></p>` : ''}
           ${handoff ? `<p class="tempo-mark handoff-mark ${handoff.together ? 'earned' : 'missed'}">${ICONS.handoff}<b>Handoff</b><span class="sr-only">${handoff.together ? ' landed.' : ' missed.'}</span> <span class="award-note">${escapeHtml(handoff.line)}</span>${handoff.again ? ` <button class="btn" type="button" data-act="amend${handoff.again.role}" title="The other takes are kept">Record ${handoff.again.letter} again</button>` : ''}</p>` : ''}
           <div class="card-buttons">
             <button class="btn btn-primary" type="button" data-act="next">${info.last ? 'Curtain call' : 'Next scene'}</button>

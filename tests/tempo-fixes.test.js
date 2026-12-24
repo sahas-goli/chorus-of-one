@@ -51,10 +51,10 @@ describe('fix 1: the pulse is heard until the curtain', () => {
     const pulse = started();
     for (let beat = 0; beat <= 400; beat += 1) {
       const level = pulse.level(1000 + beat * 600);
-      assert.ok(level >= 0.5 && level <= 1, `beat ${beat}: ${level}`);
+      assert.ok(level >= 0.8 && level <= 1, `beat ${beat}: ${level}`);
     }
-    assert.equal(pulse.level(1000 + 600 * 4), 1, 'full for four beats');
-    assert.equal(pulse.level(1000 + 600 * 34), 0.5, 'half, 6 dB down, after 20 seconds');
+    assert.equal(pulse.level(1000 + 600 * 8), 1, 'full through the count-in and four beats after it');
+    assert.equal(pulse.level(1000 + 600 * 34), 0.8, 'four fifths, 2 dB down, after 20 seconds');
     pulse.press(1000 + 600 * 34);
     assert.equal(pulse.level(1000 + 600 * 34), 1);
     assert.equal(pulse.level(1000 + 600 * 37), 1);
@@ -106,8 +106,9 @@ describe('fix 1: the pulse is heard until the curtain', () => {
     frames(play, clock, 20000);
     const due = heard.filter(({ ms }) => ms <= 20000);
     assert.deepEqual(due.map(({ ms }) => ms), Array.from({ length: 33 }, (_, i) => (i + 1) * 600), 'one for each beat, on the grid');
-    assert.ok(due.every(({ level }) => level >= 0.5), 'none is silent');
-    assert.equal(due.at(-1).level, 0.5);
+    assert.ok(due.every(({ level }) => level >= 0.8), 'none is silent');
+    assert.deepEqual(due.slice(0, 8).map(({ level }) => level), Array(8).fill(1), 'in full 4.8 s after the card, before a new player has pressed anything');
+    assert.equal(due.at(-1).level, 0.8);
     assert.deepEqual(due.slice(0, 4).map(({ strong }) => strong), [true, false, true, false]);
     assert.ok(Number(parts.pulse.style.opacity) >= 0, 'the footlights are still drawn');
   });
@@ -280,7 +281,8 @@ describe('the pulse does not shift: more than one move on a beat', () => {
     assert.equal(offNote(second), 'a second move on one beat');
     assert.equal(offNote({ mark: 'off', off: 184 }), '180 ms late');
     assert.equal(offNote({ mark: 'off', off: -236 }), '240 ms early');
-    assert.deepEqual(pulse.press(1850), { mark: 'off', off: 250, twice: true }, 'and a third, wherever it falls before the middle');
+    assert.deepEqual(pulse.press(1850), { mark: 'off', off: 250 }, 'a third, outside the window, is late and is called that');
+    assert.equal(offNote(pulse.press(1890)), '290 ms late');
     assert.deepEqual(pulse.press(2200), { mark: 'in', off: 0 }, 'the next tick is free again');
   });
 
@@ -314,7 +316,7 @@ describe('the pulse does not shift: more than one move on a beat', () => {
       if (mark === 'off' && !twice) assert.ok(Math.abs(off) > windowFor(600), `${off} ms was called off the pulse`);
       if (mark === 'in') assert.ok(Math.abs(off) <= windowFor(600));
     }
-    assert.ok(got.filter(({ twice }) => twice).length > 20);
+    assert.ok(got.filter(({ twice }) => twice).length > 10);
   });
 
   test('the same distance from a tick gets the same answer, at the start of a take and a minute in', () => {
@@ -340,8 +342,8 @@ describe('the verdict counts every press', () => {
   const marks = (text) => [...text].map((c) => ({ i: { mark: 'in', off: 0 }, o: { mark: 'off', off: 200 }, t: { mark: 'off', off: 30, twice: true } })[c] ?? null);
 
   test('a second move on a beat is judged, and off', () => {
-    assert.deepEqual(verdict(marks('iiiit'), 'RRRRR'), { inTime: 4, judged: 5, short: 0, earned: true });
-    assert.deepEqual(verdict(marks('iitit'), 'RRRRR'), { inTime: 3, judged: 5, short: 0, earned: false });
+    assert.deepEqual(verdict(marks('iiiit'), 'RRRRR'), { inTime: 4, judged: 5, short: 0, unjudged: 0, earned: true });
+    assert.deepEqual(verdict(marks('iitit'), 'RRRRR'), { inTime: 3, judged: 5, short: 0, unjudged: 0, earned: false });
     assert.equal(streakOf(marks('iiti')), 1, 'and it breaks the running count');
   });
 
@@ -354,8 +356,8 @@ describe('the verdict counts every press', () => {
   });
 
   test('beats without a mark (tempo off, or Hold) are still left out, and half of the moves must be judged', () => {
-    assert.deepEqual(verdict(marks('-iii--'), 'RRRRRR'), { inTime: 3, judged: 3, short: 0, earned: true });
-    assert.deepEqual(verdict(marks('-----i'), 'RRRRRR'), { inTime: 1, judged: 1, short: 2, earned: false });
+    assert.deepEqual(verdict(marks('-iii--'), 'RRRRRR'), { inTime: 3, judged: 3, short: 0, unjudged: 3, earned: true });
+    assert.deepEqual(verdict(marks('-----i'), 'RRRRRR'), { inTime: 1, judged: 1, short: 2, unjudged: 5, earned: false });
     assert.equal(verdict(marks('----'), 'RRRR'), null);
   });
 

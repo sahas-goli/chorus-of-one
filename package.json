@@ -1,7 +1,7 @@
 {
   "name": "chorus-of-one",
   "version": "0.1.0",
-  "description": "Chorus of One: a puzzle game where you share the stage with your earlier takes.",
+  "description": "Chorus of One: a rhythm puzzle where you play every part of the band beside your earlier takes.",
   "private": true,
   "type": "module",
   "scripts": {

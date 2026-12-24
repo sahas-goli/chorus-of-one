@@ -221,7 +221,7 @@ describe('finding 5: the mark says what it needs', () => {
     run.host.judge = () => null;
     run.keys('DDLLW', 70);
     run.clock.advance(12000);
-    assert.deepEqual(run.host.card$.tempo, { inTime: 2, judged: 2, short: 1, earned: false });
+    assert.deepEqual(run.host.card$.tempo, { inTime: 2, judged: 2, short: 1, unjudged: 4, earned: false });
   });
 
   test('waits alone do not earn it', () => {

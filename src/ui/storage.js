@@ -31,7 +31,7 @@ export function defaultSave() {
     skipped: {},
     // Failed curtains and nudges already shown, per scene that is not solved yet.
     help: {},
-    settings: { muted: false, music: true, effects: true, tempo: false, reducedMotion: null, unlockAll: false, seenControls: false },
+    settings: { muted: false, music: true, effects: true, tempo: true, reducedMotion: null, unlockAll: false, seenControls: false },
   };
 }
 

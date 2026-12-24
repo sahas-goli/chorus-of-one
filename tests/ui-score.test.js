@@ -373,7 +373,7 @@ describe('the phase machine and the band', () => {
     assert.equal(host.ribbons.inTime, true);
     clock.advance(6000);
     assert.equal(host.card$.kind, 'result');
-    assert.deepEqual(host.card$.info.tempo, { inTime: 10, judged: 10, short: 0, earned: true });
+    assert.deepEqual(host.card$.info.tempo, { inTime: 10, judged: 10, short: 0, unjudged: 0, earned: true });
     assert.equal(host.card$.info.ribbons.length, 2, 'it is not one of the ribbons');
     const night = host.played.filter((p) => p.replay);
     assert.equal(night[1].at - night[0].at, 600, 'opening night runs at the tempo of the takes');

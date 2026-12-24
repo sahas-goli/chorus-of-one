@@ -116,6 +116,8 @@ export const TEMPO_GOAL = {
   door: 'Play as the lights pulse. Your goal is the handoff: one role steps on a plate, another goes through its door, both on the pulse.',
   crate: 'Play as the lights pulse. Your goal is the handoff: one role pushes the crate, another pushes it on, both on the pulse.',
 };
+/** What the first card says in tempo in a scene without a handoff. */
+export const TEMPO_PLAIN = 'Play as the lights pulse: a move on the tick is in time. Off the pulse is still a move.';
 /** How long the final pose is left in view before the result card comes up. */
 export const POSE_MS = 1000;
 
@@ -554,13 +556,18 @@ export class PlayFlow {
     } else if (!first) {
       notes.push(`Your earlier ${role === 1 ? 'take replays' : 'takes replay'} beside you.`);
     }
-    if (first && this.primer) notes.push(this.primer);
+    // A rehearsal restored at a later take opens on the scene's card, and says where it stands.
+    const later = first && amending === null && role > taped;
+    if (later) notes.push(taped > 0 ? 'The tapes and your earlier takes replay beside you.' : `Your earlier ${role === 1 ? 'take replays' : 'takes replay'} beside you.`);
+    if (first && !later && this.primer) notes.push(this.primer);
     let goal = null;
     if (this.goal && this.pulse()) {
-      if (first) goal = TEMPO_GOAL[this.goal];
-      else if (this.goal === 'door' && handoffs(level, session.scripts).holds.length) goal = 'A ringed beat puts a plate down: go through its door on the pulse.';
+      if (first && !later) goal = TEMPO_GOAL[this.goal];
+      else if (this.goal === 'door') goal = this.plateGoal();
     }
     if (goal) notes.push(goal);
+    // In a scene without a handoff the first card still says that there is a pulse to move to.
+    else if (first && !later && amending === null && !this.goal && this.pulse()) notes.push(TEMPO_PLAIN);
     return {
       first,
       role,
@@ -1256,6 +1263,25 @@ export class PlayFlow {
     const { session } = this;
     const own = session.scripts.map((script, role) => ({ script, marks: session.marksOf(role) })).slice(session.locked);
     return verdict(own.flatMap(({ marks }) => marks), own.map(({ script }) => script).join(''));
+  }
+
+  /**
+   * The goal line of a later take in a scene whose handoff is a door: the plate is down, so go
+   * through on the pulse; or, when no plate step of an earlier take was on the pulse, which
+   * role to record again, since this take cannot land the handoff as things stand.
+   * @returns {string|null} null when no earlier take puts a plate down
+   */
+  plateGoal() {
+    const { session, level } = this;
+    const live = session.liveRole;
+    const holds = handoffs(level, session.scripts).holds.filter(({ role }) => role !== live);
+    if (!holds.length) return null;
+    const onPulse = ({ role, beat }) => role < level.given.length || session.marksOf(role)[beat]?.mark === 'in';
+    if (holds.some(onPulse) || this.landed().length) return 'A ringed beat puts a plate down: go through its door on the pulse.';
+    const { role } = holds[0];
+    const { letter } = roleStyle(role);
+    const how = session.marksOf(role)[holds[0].beat]?.mark === 'off' ? 'was off the pulse' : 'was played without the pulse';
+    return `Role ${letter}'s plate step ${how}: ${this.control(`press ${role + 1} to record ${letter} again`, `record ${letter} again`)} and the handoff can be landed.`;
   }
 
   /** The handoffs of the takes as they stand that were landed together, up to a beat of the run. */

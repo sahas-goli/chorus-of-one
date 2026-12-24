@@ -13,8 +13,8 @@
 const WINDOW = 0.2;
 /** The pulse sounds in full for this many beats without a press, then settles over as many again. */
 const PATIENCE = 4;
-/** How loud the pulse stays while nobody plays: half, which is 6 dB down. It never goes silent. */
-const IDLE = 0.5;
+/** How loud the pulse stays while nobody plays: four fifths, which is 2 dB down. It never goes silent. */
+const IDLE = 0.8;
 /** A take is counted in with this many ticks. The player may come in before they are over. */
 const COUNT_IN = 4;
 
@@ -43,7 +43,8 @@ export function createPulse() {
       origin = now;
       pressed = false;
       lastTick = 0;
-      heard = now;
+      // The count-in is not time spent thinking: the pulse is in full until four beats after it.
+      heard = now + COUNT_IN * ms;
     },
     stop() {
       period = 0;
@@ -52,18 +53,19 @@ export function createPulse() {
      * A beat was played at `at`. It is judged against the nearest tick of the grid, which
      * began with the count-in and does not move.
      * @returns {{mark: 'in'|'off', off: number, twice?: true}|null} `off` is how late the
-     *   press was in ms (early is negative); `twice` marks a press on a tick that already
-     *   has its move, which is off whatever its distance; null when no pulse is running
+     *   press was in ms (early is negative); `twice` marks a press that would have been in
+     *   time on a tick that already has its move; null when no pulse is running
      */
     press(at) {
       if (!period) return null;
       const tick = nearest(at);
       const off = at - (origin + tick * period);
       pressed = true;
-      heard = at;
+      heard = Math.max(heard, at);
+      // A press outside the window is late or early, and is called that.
+      if (Math.abs(off) > windowFor(period)) return { mark: 'off', off };
       // One move for a tick: mashing the keys does not keep time.
       if (tick <= lastTick) return { mark: 'off', off, twice: true };
-      if (Math.abs(off) > windowFor(period)) return { mark: 'off', off };
       lastTick = tick;
       return { mark: 'in', off };
     },
@@ -81,7 +83,7 @@ export function createPulse() {
     strong(at) {
       return period > 0 && Math.round((at - origin) / period) % 2 !== 0;
     },
-    /** How loud the pulse is, 1 down to a half: it steps back while nobody plays, and never stops. */
+    /** How loud the pulse is, 1 down to four fifths: it steps back a little while nobody plays, and never stops. */
     level(now) {
       if (!period) return 0;
       const idle = (now - heard) / period;
@@ -123,8 +125,10 @@ export function streakOf(marks) {
  * must have been judged, or there was no tempo to speak of.
  * @param {({mark: string}|null)[]} marks every beat of the player's roles
  * @param {string} actions the action of each of those beats
- * @returns {{inTime: number, judged: number, short: number, earned: boolean}|null} short: how
- *   many more moves had to be judged; null when nothing was judged
+ * @returns {{inTime: number, judged: number, short: number, unjudged: number, earned: boolean}|null}
+ *   short: how many more moves had to be judged; unjudged: how many moves were played without
+ *   the pulse, so that a full count is never shown for a take that was partly out of tempo;
+ *   null when nothing was judged
  */
 export function verdict(marks, actions) {
   const judgedAt = (m) => m?.mark === 'in' || m?.mark === 'off';
@@ -133,5 +137,5 @@ export function verdict(marks, actions) {
   if (!judged) return null;
   const moves = Array.from(actions, (action, i) => (action === 'W' ? null : judgedAt(marks[i]))).filter((m) => m !== null);
   const short = Math.max(0, Math.ceil(moves.length / 2) - moves.filter(Boolean).length);
-  return { inTime, judged, short, earned: inTime * 5 >= judged * 4 && short === 0 };
+  return { inTime, judged, short, unjudged: moves.filter((m) => !m).length, earned: inTime * 5 >= judged * 4 && short === 0 };
 }
